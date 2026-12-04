@@ -33,13 +33,7 @@ D70Editor::D70Editor (D70Processor& p)
         {
             if (fc.getResult().existsAsFile() && processor.sysexBank.loadFromFile (fc.getResult()))
             {
-                // Decodifica os Tones e Patches reais (enderecos DT1, Table 6/5+52) do .syx.
-                syxTones = processor.parseSysexTones();
-                syxPatches = processor.parseSysexPatches();
-                syxTonesButton.setEnabled (! syxTones.empty());
-                syxPatchesButton.setEnabled (! syxPatches.empty());
-                syxPerfs = processor.parseSysexPerformances();
-                syxPerfButton.setEnabled (! syxPerfs.empty());
+                refreshSysexLists();
                 sf2StatusLabel.setText (
                     (syxTones.empty() && syxPatches.empty())
                         ? "Nenhum Tone/Patch reconhecido no .syx."
@@ -60,6 +54,7 @@ D70Editor::D70Editor (D70Processor& p)
     addAndMakeVisible (syxPerfButton);
     syxPerfButton.setEnabled (false);
     syxPerfButton.onClick = [this] { showSysexPerfList(); };
+    refreshSysexLists(); // banco de fabrica embutido ja vem carregado
 
     addAndMakeVisible (loadSf2Button);
     loadSf2Button.onClick = [this]
@@ -320,7 +315,7 @@ void D70Editor::resized()
         holdButton.setBounds  (bx0 + 2 * (rw + gap0), ry, rw, rh);
         panicButton.setBounds (bx0 + 3 * (rw + gap0), ry, rw, rh);
     }
-    loadSyxButton.setButtonText ("Abrir .syx");
+    loadSyxButton.setButtonText ("Outro .syx");
     loadSf2Button.setButtonText ("Abrir .sf2");
     syxTonesButton.setButtonText ("Tones");
     syxPatchesButton.setButtonText ("Patches");
@@ -423,6 +418,16 @@ void D70Editor::showSysexPatchList()
         processor.applySysexPatch (p);
         currentToneLabel.setText ("[.syx] " + processor.lastAppliedSysexToneName, juce::dontSendNotification);
     });
+}
+
+void D70Editor::refreshSysexLists()
+{
+    syxTones = processor.parseSysexTones();
+    syxPatches = processor.parseSysexPatches();
+    syxPerfs = processor.parseSysexPerformances();
+    syxTonesButton.setEnabled (! syxTones.empty());
+    syxPatchesButton.setEnabled (! syxPatches.empty());
+    syxPerfButton.setEnabled (! syxPerfs.empty());
 }
 
 void D70Editor::showSysexPerfList()

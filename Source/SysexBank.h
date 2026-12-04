@@ -7,6 +7,7 @@ class SysexBank
 {
 public:
     bool loadFromFile (const juce::File& file);
+    bool loadFromMemory (const void* data, size_t size, const juce::String& sourceName);
     int  numMessages() const noexcept { return (int) messages.size(); }
     const std::vector<std::vector<juce::uint8>>& getMessages() const noexcept { return messages; }
     juce::String getLastError() const { return lastError; }

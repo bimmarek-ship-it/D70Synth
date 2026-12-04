@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "EmbeddedSyx.h"
 #include "PluginEditor.h"
 #include "SF2Voice.h"
 
@@ -6,6 +7,9 @@ D70Processor::D70Processor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "D70", createLayout())
 {
+    // Banco de fabrica embutido: Tones/Patches/Performances ja disponiveis sem carregar o .syx.
+    sysexBank.loadFromMemory (kEmbeddedSyx, (size_t) kEmbeddedSyxSize, "d70_orig.syx (embutido)");
+
     auto* cutoff    = apvts.getRawParameterValue ("cutoff");
     auto* resonance = apvts.getRawParameterValue ("resonance");
     auto* attack    = apvts.getRawParameterValue ("attack");

@@ -43,6 +43,7 @@ private:
     juce::TextButton syxPatchesButton { "Patches do .syx" }; // idem, mas Patches completos (Table 5 + 52)
     std::vector<sysexmap::SysexTone> syxTones;
     std::vector<sysexmap::SysexPatch> syxPatches;
+    void refreshSysexLists();   // decodifica o banco .syx atual e habilita os botoes
     void showSysexToneList();
     void showSysexPatchList();
     juce::OwnedArray<juce::TextButton> categoryButtons; // um botao por categoria de instrumento (Piano, Cordas, ...)

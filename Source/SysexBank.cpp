@@ -12,8 +12,14 @@ bool SysexBank::loadFromFile (const juce::File& file)
         return false;
     }
 
-    const auto* bytes = static_cast<const juce::uint8*> (data.getData());
-    const size_t size = data.getSize();
+    return loadFromMemory (data.getData(), data.getSize(), file.getFileName());
+}
+
+bool SysexBank::loadFromMemory (const void* dataPtr, size_t size, const juce::String& sourceName)
+{
+    messages.clear();
+    lastError = {};
+    const auto* bytes = static_cast<const juce::uint8*> (dataPtr);
 
     std::vector<juce::uint8> current;
     bool inside = false;
@@ -34,7 +40,7 @@ bool SysexBank::loadFromFile (const juce::File& file)
 
     if (messages.empty())
     {
-        lastError = "Nenhuma mensagem SysEx Roland encontrada em " + file.getFileName();
+        lastError = "Nenhuma mensagem SysEx Roland encontrada em " + sourceName;
         return false;
     }
     return true;
