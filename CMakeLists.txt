@@ -10,6 +10,8 @@ set(D70_SOURCES
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/SysexBank.cpp
+    Source/EmbeddedSyx.cpp
+    Source/EmbeddedSyx.h
     Source/SF2Sound.cpp
     Source/SF2Voice.cpp
     Source/SysexBank.h
@@ -70,6 +72,8 @@ target_sources(D70Synth PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/SysexBank.cpp
+    Source/EmbeddedSyx.cpp
+    Source/EmbeddedSyx.h
     Source/SF2Sound.cpp
     Source/SF2Voice.cpp
     Source/ToneCategories.h
