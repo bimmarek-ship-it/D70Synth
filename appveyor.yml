@@ -1,0 +1,43 @@
+version: 0.1.{build}
+
+image: Visual Studio 2022
+
+clone_depth: 1
+
+platform: x64
+configuration: Release
+
+cache:
+  - C:\JUCE -> CMakeLists.txt
+
+install:
+  - cmd: git submodule update --init --recursive || exit 0
+
+before_build:
+  - cmd: cmake --version
+  - cmd: cmake -B build -G "Visual Studio 17 2022" -A x64 > cmake_configure.log 2>&1 || (type cmake_configure.log & exit 1)
+  - cmd: type cmake_configure.log
+
+build_script:
+  - cmd: cmake --build build --config Release --target D70Synth_VST3 --target D70Synth_Standalone -- /m
+
+after_build:
+  - cmd: >-
+      7z a D70Synth-VST3-%APPVEYOR_BUILD_VERSION%.zip
+      "build\D70Synth_artefacts\Release\VST3\D-70 Synth.vst3"
+  - cmd: >-
+      7z a D70Synth-Standalone-%APPVEYOR_BUILD_VERSION%.zip
+      "build\D70Synth_artefacts\Release\Standalone\D-70 Synth.exe"
+
+artifacts:
+  - path: cmake_configure.log
+    name: CMakeConfigureLog
+  - path: build\CMakeFiles\CMakeConfigureLog.yaml
+    name: CMakeConfigureLogYaml
+    type: File
+  - path: D70Synth-VST3-%APPVEYOR_BUILD_VERSION%.zip
+    name: VST3
+  - path: D70Synth-Standalone-%APPVEYOR_BUILD_VERSION%.zip
+    name: Standalone
+
+# Sem secao "test": o projeto nao tem testes automatizados ainda.
