@@ -9,24 +9,29 @@ D70Editor::D70Editor (D70Processor& p)
 
     for (const auto& c : kPanelControls)
     {
-        auto* s = faders.add (new juce::Slider (juce::Slider::LinearVertical, juce::Slider::TextBoxBelow));
-        s->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 44, 14);
-        s->setColour (juce::Slider::textBoxTextColourId, juce::Colour (0xffb7c9b9));
-        s->setColour (juce::Slider::textBoxBackgroundColourId, juce::Colour (0xff101211));
-        s->setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (0xff3a3b40));
+        auto* s = faders.add (new juce::Slider (juce::Slider::LinearVertical, juce::Slider::NoTextBox));
         addAndMakeVisible (s);
         attachments.add (new juce::AudioProcessorValueTreeState::SliderAttachment (p.apvts, c.id, *s));
 
         auto* lbl = faderLabels.add (new juce::Label ({}, juce::String (c.name).toUpperCase()));
         lbl->setJustificationType (juce::Justification::centred);
-        lbl->setFont (juce::FontOptions (11.0f, juce::Font::bold));
-        lbl->setColour (juce::Label::textColourId, juce::Colour (0xffcfcac0));
+        lbl->setFont (juce::FontOptions (8.0f, juce::Font::bold));
+        lbl->setColour (juce::Label::textColourId, d70ui::kLegend);
+        lbl->setInterceptsMouseClicks (false, false);
         addAndMakeVisible (lbl);
     }
 
-    addAndMakeVisible (loadSyxButton);
+    // ---- botoes do painel (sem texto; legendas desenhadas no fundo) ----
+    for (auto* b : { &loadSyxButton, &loadSf2Button, &syxTonesButton, &syxPatchesButton, &syxPerfButton,
+                     &prevButton, &nextButton, &holdButton, &panicButton })
+    {
+        b->setButtonText ({});
+        addAndMakeVisible (b);
+    }
+
     loadSyxButton.onClick = [this]
     {
+        flash ("SYX: escolha um arquivo .syx");
         chooser = std::make_unique<juce::FileChooser> ("Escolha um arquivo .syx", juce::File{}, "*.syx");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& fc)
@@ -34,31 +39,13 @@ D70Editor::D70Editor (D70Processor& p)
             if (fc.getResult().existsAsFile() && processor.sysexBank.loadFromFile (fc.getResult()))
             {
                 refreshSysexLists();
-                sf2StatusLabel.setText (
-                    (syxTones.empty() && syxPatches.empty())
-                        ? "Nenhum Tone/Patch reconhecido no .syx."
-                        : juce::String (syxTones.size()) + " Tones e " + juce::String (syxPatches.size())
-                              + " Patches reais decodificados do .syx.",
-                    juce::dontSendNotification);
+                flash (juce::String (syxTones.size()) + " Tones " + juce::String (syxPatches.size()) + " Patches do .syx");
             }
         });
     };
-
-    addAndMakeVisible (syxTonesButton);
-    syxTonesButton.setEnabled (false);
-    syxTonesButton.onClick = [this] { showSysexToneList(); };
-
-    addAndMakeVisible (syxPatchesButton);
-    syxPatchesButton.setEnabled (false);
-    syxPatchesButton.onClick = [this] { showSysexPatchList(); };
-    addAndMakeVisible (syxPerfButton);
-    syxPerfButton.setEnabled (false);
-    syxPerfButton.onClick = [this] { showSysexPerfList(); };
-    refreshSysexLists(); // banco de fabrica embutido ja vem carregado
-
-    addAndMakeVisible (loadSf2Button);
     loadSf2Button.onClick = [this]
     {
+        flash ("SF2: escolha um SoundFont (.sf2)");
         chooser = std::make_unique<juce::FileChooser> ("Escolha o SoundFont (.sf2)", juce::File{}, "*.sf2");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& fc)
@@ -67,63 +54,141 @@ D70Editor::D70Editor (D70Processor& p)
                 refreshPresetList();
         });
     };
+    syxTonesButton.setEnabled (false);
+    syxPatchesButton.setEnabled (false);
+    syxPerfButton.setEnabled (false);
+    syxTonesButton.onClick   = [this] { setMode (2, true); };   // F1
+    syxPatchesButton.onClick = [this] { setMode (1, true); };   // F2
+    syxPerfButton.onClick    = [this] { setMode (0, true); };   // F3
+    refreshSysexLists(); // banco de fabrica embutido ja vem carregado
 
-    // "Tela LCD" retroiluminada mostrando o tone atual (como no visor do D-70 real).
+    prevButton.onClick  = [this] { processor.stepPreset (-1); refreshPresetList(); flash ("DEC: tone anterior"); };
+    nextButton.onClick  = [this] { processor.stepPreset (+1); refreshPresetList(); flash ("INC: proximo tone"); };
+    holdButton.setClickingTogglesState (true);
+    holdButton.onClick  = [this] { processor.setHold (holdButton.getToggleState()); flash (holdButton.getToggleState() ? "F4: Hold ON" : "F4: Hold OFF"); };
+    panicButton.onClick = [this] { processor.panic(); holdButton.setToggleState (false, juce::dontSendNotification); flash ("F5: Panic (all notes off)"); };
+
+    // extras: USER, EXIT, cursor, modos, A/B, BANK, NUMBER
+    addPanelButton ("", [this] { showCategoryMenu (panelBtns[0]); });                 // 0 USER
+    addPanelButton ("", [this] { bootUntilMs = 0; flashUntilMs = 0; lastTouchedFader = -1; }); // 1 EXIT
+    addPanelButton ("", [this] { processor.stepPreset (+1); refreshPresetList(); });  // 2 cima
+    addPanelButton ("", [this] { processor.stepPreset (-1); refreshPresetList(); });  // 3 esquerda
+    addPanelButton ("", [this] { processor.stepPreset (+1); refreshPresetList(); });  // 4 direita
+    addPanelButton ("", [this] { processor.stepPreset (-1); refreshPresetList(); });  // 5 baixo
+    addPanelButton ("", [this] { setMode (0, true); });                               // 6 PERFORMANCE
+    addPanelButton ("", [this] { setMode (1, true); });                               // 7 PATCH
+    addPanelButton ("", [this] { setMode (2, true); });                               // 8 TONE
+    addPanelButton ("", [this] { abState = ! abState; flash (abState ? "Grupo B" : "Grupo A"); repaint(); }); // 9 A/B
+    for (int i = 0; i < 8; ++i)
+        addPanelButton ("", [this, i] { bankSel = i; flash ("BANK " + juce::String (i + 1) + "  (agora NUMBER 1-8)"); });
+    for (int i = 0; i < 8; ++i)
+        addPanelButton ("", [this, i] { applyListItem (bankSel * 8 + i); });
+
+    // fontes de texto do visor (ocultas)
     lcdLine1 = D70Lcd::fit ("   Super LA Synthesizer  D-70 clone");
     lcdLine2 = D70Lcd::fit ("          Iniciando...");
     bootUntilMs = juce::Time::getMillisecondCounter() + 2500;
     lastFaderValues.assign ((size_t) faders.size(), -1.0f);
     startTimerHz (20);
     addChildComponent (currentToneLabel);
-    currentToneLabel.setJustificationType (juce::Justification::centredLeft);
-    // LCD do D-70 real: fundo verde-amarelado palido, caracteres escuros.
-    currentToneLabel.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 17.0f, juce::Font::bold));
-    currentToneLabel.setColour (juce::Label::textColourId, juce::Colour (0xff1d2410));
-    currentToneLabel.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
-
     addChildComponent (sf2StatusLabel);
-    sf2StatusLabel.setJustificationType (juce::Justification::centredLeft);
-    sf2StatusLabel.setFont (juce::FontOptions (10.0f));
-    sf2StatusLabel.setColour (juce::Label::textColourId, juce::Colour (0xff3b4526));
 
     // Teclado de 76 teclas (E1 = nota 28 ate G7 = nota 103), teclas de marfim/pretas.
     keyboard.setAvailableRange (28, 103);
     keyboard.setLowestVisibleKey (28);
     keyboard.setScrollButtonsVisible (false);
-    keyboard.setColour (juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour (0xffe6e1cc));
+    keyboard.setBlackNoteWidthProportion (0.56f);
+    keyboard.setBlackNoteLengthProportion (0.60f);
+    keyboard.setColour (juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour (0xffebe4c4));
     keyboard.setColour (juce::MidiKeyboardComponent::blackNoteColourId, juce::Colour (0xff131314));
     keyboard.setColour (juce::MidiKeyboardComponent::keySeparatorLineColourId, juce::Colour (0xff8d8a7c));
     keyboard.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, juce::Colour (0x20ffffff));
     keyboard.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, juce::Colour (0x604a6f5a));
     addAndMakeVisible (keyboard);
-    for (auto* b : { &prevButton, &nextButton, &holdButton, &panicButton }) addAndMakeVisible (b);
-    prevButton.onClick  = [this] { processor.stepPreset (-1); refreshPresetList(); };
-    nextButton.onClick  = [this] { processor.stepPreset (+1); refreshPresetList(); };
-    holdButton.setClickingTogglesState (true);
-    holdButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff4a8f5e));
-    holdButton.onClick  = [this] { processor.setHold (holdButton.getToggleState()); };
-    panicButton.onClick = [this] { processor.panic(); holdButton.setToggleState (false, juce::dontSendNotification); };
-    bender.springs = true;
-    bender.onChange = [this] (float v) { processor.bendNorm.store (v); };
-    modWheel.springs = false;
-    modWheel.onChange = [this] (float v) { processor.modNorm.store (v); };
-    addAndMakeVisible (bender);
-    addAndMakeVisible (modWheel);
+    lever.onChange = [this] (float bend, float mod)
+    {
+        processor.bendNorm.store (bend);
+        leverMod = mod;
+        processor.modNorm.store (juce::jmax (mod, (float) c1Slider.getValue()));
+    };
+    c1Slider.setRange (0.0, 1.0, 0.0);
+    c1Slider.onValueChange = [this] { processor.modNorm.store (juce::jmax (leverMod, (float) c1Slider.getValue())); };
+    brightAttach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, "cutoff", brightSlider);
+    addAndMakeVisible (lever);
+    addAndMakeVisible (c1Slider);
+    addAndMakeVisible (brightSlider);
+    faderLabels[0]->setVisible (false);
+
+    // INT/CARD, COMMAND, WRITE, ENTER: presentes no original, sem funcao neste clone
+    for (const char* n : { "INT/CARD", "COMMAND", "WRITE", "ENTER" })
+        addPanelButton ("", [this, n] { flash (juce::String (n) + ": sem funcao neste clone"); });
 
     refreshPresetList();
 
-    setSize (1180, 470);
+    setSize (1480, 470);
     glContext.setRenderer (this);
     glContext.attachTo (*this);
 }
 
 D70Editor::~D70Editor() { stopTimer(); setLookAndFeel (nullptr); glContext.detach(); }
 
+juce::TextButton* D70Editor::addPanelButton (const juce::String&, std::function<void()> fn)
+{
+    auto* b = panelBtns.add (new juce::TextButton());
+    b->onClick = std::move (fn);
+    addAndMakeVisible (b);
+    return b;
+}
+
+void D70Editor::setMode (int m, bool openList)
+{
+    mode = m;
+    repaint (layout.panel);
+    if (! openList) return;
+    juce::Component* anchor = m == 0 ? (juce::Component*) &syxPerfButton : m == 1 ? (juce::Component*) &syxPatchesButton : (juce::Component*) &syxTonesButton;
+    (void) anchor;
+    if (m == 0) showSysexPerfList(); else if (m == 1) showSysexPatchList(); else showSysexToneList();
+}
+
+void D70Editor::applyListItem (int idx)
+{
+    auto done = [this] { currentToneLabel.setText ("[.syx] " + processor.lastAppliedSysexToneName, juce::dontSendNotification); };
+    if (mode == 0 && idx < (int) syxPerfs.size())        { processor.applySysexPerformance (syxPerfs[(size_t) idx]); done(); }
+    else if (mode == 1 && idx < (int) syxPatches.size()) { processor.applySysexPatch (syxPatches[(size_t) idx]);     done(); }
+    else if (mode == 2 && idx < (int) syxTones.size())   { processor.applySysexTone (syxTones[(size_t) idx]);        done(); }
+    else flash ("Sem item " + juce::String (idx + 1) + " neste modo");
+}
+
+void D70Editor::showCategoryMenu (juce::Component* anchor)
+{
+    juce::PopupMenu menu;
+    int id = 1;
+    std::vector<int> ids;
+    const auto& presets = processor.soundFont.getPresets();
+    for (auto& cat : toneCategoryOrder())
+    {
+        auto it = categoryIndex.find (cat);
+        if (it == categoryIndex.end() || it->second.empty()) continue;
+        juce::PopupMenu sub;
+        for (int idx : it->second)
+            sub.addItem (idx + 1, presets[(size_t) idx].name.trim(), true, idx == processor.getCurrentPresetIndex());
+        menu.addSubMenu (cat + " (" + juce::String (it->second.size()) + ")", sub);
+        ++id;
+    }
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (anchor), [this] (int result)
+    {
+        if (result > 0)
+        {
+            processor.setCurrentPresetByIndex (result - 1);
+            currentToneLabel.setText (processor.getPresetNames()[result - 1], juce::dontSendNotification);
+        }
+    });
+}
+
 void D70Editor::timerCallback()
 {
     const auto now = juce::Time::getMillisecondCounter();
 
-    // detecta qual fader mexeu (por mouse, MIDI CC ou automacao)
     for (int i = 0; i < faders.size(); ++i)
     {
         const float v = (float) faders[i]->getValue();
@@ -136,15 +201,16 @@ void D70Editor::timerCallback()
     if (now < bootUntilMs)
     {
         l1 = "   Super LA Synthesizer  D-70 clone";
-        l2 = processor.getPresetNames().isEmpty() ? "  Carregue um .sf2 para tocar" : "          Ready";
-        
+        l2 = processor.getPresetNames().isEmpty() ? "  Carregue um .sf2 (botao SF2)" : "          Ready";
     }
     else
     {
         l1 = currentToneLabel.getText().replace ("[.syx] ", "Pc ");
         if (l1.isEmpty()) l1 = "(nenhum tone selecionado)";
 
-        if (lastTouchedFader >= 0 && now - touchedAtMs < 1800)
+        if (now < flashUntilMs)
+            l2 = flashMsg;
+        else if (lastTouchedFader >= 0 && now - touchedAtMs < 1800)
         {
             auto& sl = *faders[lastTouchedFader];
             const double lo = sl.getMinimum(), hi = sl.getMaximum();
@@ -156,7 +222,6 @@ void D70Editor::timerCallback()
         }
         else
         {
-            // linha 2: valores dos 4 faders da Tone Palette (como a tela de Palette do original)
             auto val = [this] (int idx) { auto& sl = *faders[idx]; const double lo = sl.getMinimum(), hi = sl.getMaximum();
                                           return (int) std::lround ((hi > lo ? (sl.getValue() - lo) / (hi - lo) : 0.0) * 127.0); };
             l2 = "Cut " + juce::String (val (1)) + " Res " + juce::String (val (2))
@@ -168,244 +233,73 @@ void D70Editor::timerCallback()
     if (l1 != lcdLine1 || l2 != lcdLine2)
     {
         lcdLine1 = l1; lcdLine2 = l2;
-        repaint (lcdPanelBounds.expanded (6));
+        repaint (layout.lcdBezel.expanded (6));
     }
 }
 
 void D70Editor::renderOpenGL()
 {
-    juce::OpenGLHelpers::clear (juce::Colour (0xff1a1a1c));
-}
-
-namespace
-{
-    // Corpo fosco quase monocromatico (preto/cinza-chumbo), como na foto real do D-70 —
-    // nada de brilho/metal escovado colorido.
-    void paintBody (juce::Graphics& g, juce::Rectangle<int> area)
-    {
-        juce::ColourGradient grad (juce::Colour (0xff262729), area.getX(), area.getY(),
-                                   juce::Colour (0xff131415), area.getX(), area.getBottom(), false);
-        grad.addColour (0.5, juce::Colour (0xff1c1d1f));
-        g.setGradientFill (grad);
-        g.fillRect (area);
-        // bisel 3D: luz no topo/esquerda, sombra embaixo/direita
-        g.setColour (juce::Colours::white.withAlpha (0.16f));
-        g.drawLine ((float) area.getX(), area.getY() + 0.5f, (float) area.getRight(), area.getY() + 0.5f, 1.5f);
-        g.setColour (juce::Colours::white.withAlpha (0.06f));
-        g.drawLine (area.getX() + 0.5f, (float) area.getY(), area.getX() + 0.5f, (float) area.getBottom(), 1.0f);
-        g.setColour (juce::Colours::black.withAlpha (0.7f));
-        g.drawLine ((float) area.getX(), area.getBottom() - 0.5f, (float) area.getRight(), area.getBottom() - 0.5f, 2.0f);
-        // faixa inclinada na frente do painel (face frontal do chassi)
-        auto lip = area.removeFromBottom (6).toFloat();
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2b2c2f), 0, lip.getY(),
-                                                 juce::Colour (0xff09090a), 0, lip.getBottom(), false));
-        g.fillRect (lip);
-    }
-
-    // Painel "encaixado" (recuado), como a moldura dos faders/LCD no hardware.
-    void paintRecessedPanel (juce::Graphics& g, juce::Rectangle<float> r)
-    {
-        g.setColour (juce::Colour (0xff101112));
-        g.fillRoundedRectangle (r, 5.0f);
-        g.setColour (juce::Colours::black);
-        g.drawRoundedRectangle (r, 5.0f, 1.5f);
-        // sombra interna (parte de cima mais escura = profundidade)
-        g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.65f), 0, r.getY(),
-                                                 juce::Colours::transparentBlack, 0, r.getY() + 12.0f, false));
-        g.fillRoundedRectangle (r.reduced (1.5f), 4.0f);
-        // aresta clara embaixo (luz batendo na borda do recorte)
-        g.setColour (juce::Colours::white.withAlpha (0.14f));
-        g.drawLine (r.getX() + 4, r.getBottom() + 0.5f, r.getRight() - 4, r.getBottom() + 0.5f, 1.0f);
-    }
-
-    // Dial grande decorativo (estetico, como o Value Dial preto do D-70 real).
-    void paintValueDial (juce::Graphics& g, juce::Rectangle<float> r)
-    {
-        // sombra projetada
-        g.setColour (juce::Colours::black.withAlpha (0.55f));
-        g.fillEllipse (r.translated (3.0f, 5.0f).expanded (1.0f));
-        // base (lateral do cilindro)
-        g.setColour (juce::Colour (0xff060607));
-        g.fillEllipse (r);
-        // topo do dial, ligeiramente menor e deslocado para cima (altura)
-        auto top = r.reduced (3.0f).translated (0.0f, -2.0f);
-        juce::ColourGradient grad (juce::Colour (0xff4a4b4f), top.getX(), top.getY(),
-                                   juce::Colour (0xff0e0e10), top.getRight(), top.getBottom(), false);
-        g.setGradientFill (grad);
-        g.fillEllipse (top);
-        // serrilhado na borda
-        g.setColour (juce::Colours::white.withAlpha (0.07f));
-        for (int i = 0; i < 48; ++i)
-        {
-            const float a = juce::MathConstants<float>::twoPi * (float) i / 48.0f;
-            const auto c = top.getCentre();
-            const float rr = top.getWidth() * 0.5f;
-            g.drawLine (c.x + std::cos (a) * rr * 0.88f, c.y + std::sin (a) * rr * 0.88f,
-                        c.x + std::cos (a) * rr,         c.y + std::sin (a) * rr, 1.0f);
-        }
-        // brilho especular
-        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.22f), top.getX() + top.getWidth() * 0.3f, top.getY() + top.getHeight() * 0.2f,
-                                                 juce::Colours::transparentWhite, top.getCentreX(), top.getCentreY(), true));
-        g.fillEllipse (top.reduced (6.0f));
-        g.setColour (juce::Colours::black);
-        g.drawEllipse (r, 1.5f);
-
-        const auto centre = r.getCentre();
-        const float radius = r.getWidth() * 0.5f;
-        g.setColour (juce::Colour (0xffcfcac0));
-        juce::Path notch;
-        notch.addRoundedRectangle (centre.x - 2.0f, r.getY() + radius * 0.22f, 4.0f, radius * 0.4f, 2.0f);
-        g.fillPath (notch);
-    }
+    juce::OpenGLHelpers::clear (juce::Colour (0xff0b0b0d));
 }
 
 void D70Editor::paint (juce::Graphics& g)
 {
-    // Fundo geral escuro (a "caixa" do teclado) e faixa do painel superior.
-    g.fillAll (juce::Colour (0xff0d0d0e));
-    paintBody (g, panelBounds);
-    g.setColour (juce::Colours::black);
-    g.drawRect (panelBounds, 1);
-
-    // Logo no canto superior esquerdo, como no painel real.
-    g.setColour (juce::Colour (0xffb9b6ae));
-    g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-    g.drawText ("Roland", 16, 8, 90, 16, juce::Justification::left);
-    g.setColour (juce::Colour (0xfff0eee8));
-    g.setFont (juce::FontOptions (26.0f, juce::Font::bold));
-    g.drawText ("D-70", 16, 24, 100, 30, juce::Justification::left);
-    g.setColour (juce::Colour (0xff9b9890));
-    g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
-    g.drawText ("SUPER LA", 16, 56, 90, 12, juce::Justification::left);
-    g.drawText ("SYNTHESIZER", 16, 67, 100, 12, juce::Justification::left);
-
-    // Secao "TONE PALETTE" (4 sliders) e "EFFECT/LEVEL" (3 sliders extras).
-    paintRecessedPanel (g, palettePanelBounds.toFloat());
-    paintRecessedPanel (g, fxPanelBounds.toFloat());
-    g.setColour (juce::Colour (0xff8f8c84));
-    g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
-    g.drawText ("TONE PALETTE", palettePanelBounds.getX(), palettePanelBounds.getY() - 12,
-                palettePanelBounds.getWidth(), 11, juce::Justification::centred);
-    g.drawText ("LEVEL / EFFECT", fxPanelBounds.getX(), fxPanelBounds.getY() - 12,
-                fxPanelBounds.getWidth(), 11, juce::Justification::centred);
-
-    // LCD verde-amarelado palido com moldura preta (como o visor da foto real).
-    {
-        auto lcd = lcdPanelBounds.toFloat();
-        g.setColour (juce::Colours::black);
-        g.fillRoundedRectangle (lcd.expanded (4.0f), 3.0f);
-        juce::ColourGradient lg (juce::Colour (0xffc4d37e), lcd.getX(), lcd.getY(),
-                                 juce::Colour (0xffa7ba5f), lcd.getX(), lcd.getBottom(), false);
-        g.setGradientFill (lg);
-        g.fillRect (lcd);
-        // sombra interna do visor (vidro afundado na moldura)
-        g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.45f), 0, lcd.getY(),
-                                                 juce::Colours::transparentBlack, 0, lcd.getY() + 14.0f, false));
-        g.fillRect (lcd);
-        // reflexo diagonal do vidro
-        juce::Path glare;
-        glare.addTriangle (lcd.getX(), lcd.getY(), lcd.getX() + lcd.getWidth() * 0.55f, lcd.getY(),
-                           lcd.getX(), lcd.getY() + lcd.getHeight() * 0.7f);
-        g.setColour (juce::Colours::white.withAlpha (0.08f));
-        g.fillPath (glare);
-        // bisel externo com aresta clara embaixo
-        g.setColour (juce::Colours::white.withAlpha (0.18f));
-        g.drawLine (lcd.getX() - 3, lcd.getBottom() + 4.5f, lcd.getRight() + 3, lcd.getBottom() + 4.5f, 1.0f);
-
-        // texto 40x2 do visor + etiqueta de versao (sempre visivel, para conferir qual build esta rodando)
-        D70Lcd::paintLines (g, lcd.reduced (3.0f, 2.0f), lcdLine1, lcdLine2);
-        g.setColour (juce::Colour (0xff1d2410).withAlpha (0.55f));
-        g.setFont (juce::FontOptions (8.0f, juce::Font::bold));
-        g.drawText ("v1.5.2", lcdPanelBounds.getRight() - 44, lcdPanelBounds.getY() + 1, 42, 9, juce::Justification::centredRight);
-    }
-
-    // Grade de botoes (categorias) com moldura recuada.
-    paintRecessedPanel (g, buttonPanelBounds.toFloat());
-    paintValueDial (g, valueDialBounds.toFloat());
-
-    // Faixa esquerda do teclado: slider de volume (master) + alavanca de bend (decorativa).
-    paintRecessedPanel (g, leftStripBounds.toFloat());
-    {
-        g.setColour (juce::Colour (0xff8f8c84));
-        g.setFont (juce::FontOptions (8.0f, juce::Font::bold));
-        g.drawText ("BENDER", benderBounds.getX() - 6, benderBounds.getBottom() + 1,
-                    benderBounds.getWidth() + 12, 10, juce::Justification::centred);
-        g.drawText ("MOD", benderBounds.getX() + 32, benderBounds.getBottom() + 1,
-                    benderBounds.getWidth() + 12, 10, juce::Justification::centred);
-    }
+    d70ui::State st;
+    st.mode = mode; st.ab = abState; st.hold = processor.isHoldOn();
+    st.line1 = lcdLine1; st.line2 = lcdLine2;
+    d70ui::paintBackground (g, layout, st);
 }
 
 void D70Editor::resized()
 {
-    const int W = getWidth();
-    panelBounds = { 0, 0, W, 214 };
+    layout = d70ui::Layout::make (getWidth(), getHeight());
+    lcdPanelBounds = layout.lcdGlass;
+    const auto& L = layout;
 
-    // Faders: indice 0 = volume (faixa esquerda), 1-4 = Tone Palette (Cutoff/Reso/Attack/Release),
-    // 5-7 = Tone Level / Chorus / Reverb.
-    palettePanelBounds = { 130, 28, 4 * 52 + 8, 172 };
-    fxPanelBounds      = { palettePanelBounds.getRight() + 16, 28, 3 * 52 + 8, 172 };
-
-    auto place = [this] (int idx, juce::Rectangle<int> r)
+    // sliders: 0 volume, 1-4 Tone Palette, 5-7 Level/Effect
+    faders[0]->setBounds (L.volume);
+    for (int i = 0; i < 4; ++i) faders[1 + i]->setBounds (L.palSlider[i]);
+    for (int i = 0; i < 3; ++i) faders[5 + i]->setBounds (L.fxSlider[i]);
+    for (int i = 1; i < 8; ++i)
     {
-        faders[idx]->setBounds (r.removeFromTop (r.getHeight() - 16));
-        faderLabels[idx]->setBounds (r.getX() - 4, r.getY() + 1, r.getWidth() + 8, 14);
-    };
-    for (int i = 0; i < 4; ++i)
-        place (1 + i, { palettePanelBounds.getX() + 6 + i * 52, palettePanelBounds.getY() + 6, 48, palettePanelBounds.getHeight() - 10 });
-    for (int i = 0; i < 3; ++i)
-        place (5 + i, { fxPanelBounds.getX() + 6 + i * 52, fxPanelBounds.getY() + 6, 48, fxPanelBounds.getHeight() - 10 });
-
-    // LCD + botoes de carregar abaixo dele.
-    lcdPanelBounds = { fxPanelBounds.getRight() + 28, 36, 250, 74 };
-    currentToneLabel.setBounds (lcdPanelBounds.getX() + 6, lcdPanelBounds.getY() + 4, lcdPanelBounds.getWidth() - 12, 34);
-    sf2StatusLabel.setBounds (lcdPanelBounds.getX() + 6, lcdPanelBounds.getBottom() - 32, lcdPanelBounds.getWidth() - 12, 28);
-    sf2StatusLabel.setMinimumHorizontalScale (0.7f);
-    currentToneLabel.setMinimumHorizontalScale (0.6f);
-
-    // 2x2 abaixo do LCD (cabe entre o LCD e a grade de categorias).
-    const int bx0 = lcdPanelBounds.getX() - 4, by0 = lcdPanelBounds.getBottom() + 14, bw0 = 125, bh0 = 24, gap0 = 4;
-    loadSyxButton.setBounds    (bx0,              by0,              bw0, bh0);
-    loadSf2Button.setBounds    (bx0 + bw0 + gap0, by0,              bw0, bh0);
-    {
-        const int tw = (2 * bw0 + gap0 - 2 * gap0) / 3, ty = by0 + bh0 + gap0;
-        syxTonesButton.setBounds   (bx0,                    ty, tw, bh0);
-        syxPatchesButton.setBounds (bx0 + tw + gap0,        ty, tw, bh0);
-        syxPerfButton.setBounds    (bx0 + 2 * (tw + gap0),  ty, tw, bh0);
+        auto sb = faders[i]->getBounds();
+        faderLabels[i]->setBounds (sb.getX() - 6, 184, sb.getWidth() + 12, 12);
     }
-    {
-        const int rw = (2 * bw0 + gap0 - 3 * gap0) / 4, ry = by0 + 2 * (bh0 + gap0), rh = 20;
-        prevButton.setBounds  (bx0 + 0 * (rw + gap0), ry, rw, rh);
-        nextButton.setBounds  (bx0 + 1 * (rw + gap0), ry, rw, rh);
-        holdButton.setBounds  (bx0 + 2 * (rw + gap0), ry, rw, rh);
-        panicButton.setBounds (bx0 + 3 * (rw + gap0), ry, rw, rh);
-    }
-    loadSyxButton.setButtonText ("Outro .syx");
-    loadSf2Button.setButtonText ("Abrir .sf2");
-    syxTonesButton.setButtonText ("Tones");
-    syxPatchesButton.setButtonText ("Patches");
+    
+    currentToneLabel.setBounds (L.lcdGlass);
+    sf2StatusLabel.setBounds (L.lcdGlass);
 
-    // Grade de botoes de categoria (2 colunas) + Value Dial no extremo direito.
-    valueDialBounds = { W - 92, 70, 72, 72 };
-    buttonPanelBounds = { lcdPanelBounds.getRight() + 20, 28, W - 92 - 12 - (lcdPanelBounds.getRight() + 20), 172 };
-    const int cols = 2, cgap = 4;
-    const int cw = (buttonPanelBounds.getWidth() - 12 - (cols - 1) * cgap) / cols, ch = 24;
-    int idx = 0;
-    for (auto* b : categoryButtons)
+    // botoes nomeados -> posicoes do painel
+    syxTonesButton.setBounds   (L.softBtn[1]);   // F1
+    syxPatchesButton.setBounds (L.softBtn[2]);   // F2
+    syxPerfButton.setBounds    (L.softBtn[3]);   // F3
+    holdButton.setBounds       (L.softBtn[4]);   // F4
+    panicButton.setBounds      (L.softBtn[5]);   // F5
+    loadSf2Button.setBounds    (L.sfBtn);        // SF2
+    loadSyxButton.setBounds    (L.syxBtn);       // SYX
+    prevButton.setBounds       (L.decBtn);
+    nextButton.setBounds       (L.incBtn);
+
+    panelBtns[0]->setBounds (L.softBtn[0]);      // USER
+    panelBtns[1]->setBounds (L.softBtn[6]);      // EXIT
+    for (int i = 0; i < 4; ++i) { panelBtns[2 + i]->setBounds (L.cursorBtn[i]); panelBtns[2 + i]->setComponentID (juce::String::charToString ("^<>v"[i])); }
+    for (int i = 0; i < 3; ++i) panelBtns[6 + i]->setBounds (L.modeBtn[i]);
+    for (int i = 0; i < 5; ++i) panelBtns[i == 0 ? 9 : 26 + i - 1]->setBounds (L.topBtn[i]);
+    for (int i = 0; i < 8; ++i) { panelBtns[10 + i]->setBounds (L.bankBtn[i]); panelBtns[18 + i]->setBounds (L.numBtn[i]); }
+
+    // categorias: faixa horizontal abaixo do painel
+    if (! categoryButtons.isEmpty())
     {
-        const int col = idx % cols, row = idx / cols;
-        b->setBounds (buttonPanelBounds.getX() + 6 + col * (cw + cgap), buttonPanelBounds.getY() + 6 + row * (ch + cgap), cw, ch);
-        ++idx;
+        const int n = categoryButtons.size(), gap = 3;
+        const int cw = (L.categoryStrip.getWidth() - (n - 1) * gap) / n;
+        for (int i = 0; i < n; ++i)
+            categoryButtons[i]->setBounds (L.categoryStrip.getX() + i * (cw + gap), L.categoryStrip.getY(), cw, L.categoryStrip.getHeight());
     }
 
-    // Faixa esquerda do teclado: volume + bender, e as 76 teclas ao lado.
-    const int kbTop = panelBounds.getBottom() + 8;
-    const int kbH = getHeight() - kbTop - 8;
-    leftStripBounds = { 8, kbTop, 124, kbH };
-    place (0, { leftStripBounds.getX() + 8, leftStripBounds.getY() + 6, 36, kbH - 12 });
-    benderBounds = { leftStripBounds.getX() + 50, leftStripBounds.getY() + 14, 28, kbH - 40 };
-    bender.setBounds (benderBounds);
-    modWheel.setBounds (benderBounds.withX (benderBounds.getX() + 38));
-    keyboard.setBounds (leftStripBounds.getRight() + 6, kbTop, W - leftStripBounds.getRight() - 14, kbH);
+    c1Slider.setBounds (L.c1);
+    brightSlider.setBounds (L.brightness);
+    lever.setBounds (L.lever);
+    keyboard.setBounds (L.keyboard);
     keyboard.setKeyWidth ((float) keyboard.getWidth() / 44.0f); // 44 teclas brancas em 76 teclas (E1-G7)
 }
 

@@ -19,8 +19,8 @@ public:
         auto top = full;
 
         // topo da tecla: marfim, um pouco mais escuro quando pressionada
-        const Colour topA = isDown ? Colour (0xffd6d0b6) : Colour (0xfff1ecd9);
-        const Colour topB = isDown ? Colour (0xffbfb99f) : Colour (0xffd9d3bb);
+        const Colour topA = isDown ? Colour (0xffd6d0b6) : Colour (0xfff0e9cc);
+        const Colour topB = isDown ? Colour (0xffbfb99f) : Colour (0xffdcd4b0);
         g.setGradientFill (juce::ColourGradient (topA, top.getX(), top.getY(),
                                                  topB, top.getX(), top.getBottom(), false));
         g.fillRect (top);

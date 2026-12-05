@@ -9,7 +9,9 @@
 #include "D70LookAndFeel.h"
 #include "D70Keyboard.h"
 #include "D70Bender.h"
+#include "D70Lever.h"
 #include "D70Lcd.h"
+#include "D70Panel.h"
 
 // Editor com painel 3D (OpenGL). O corpo do teclado, botoes e knobs serao
 // modelados a partir das fotos/medidas do D-70 original; por ora e um
@@ -61,12 +63,26 @@ private:
     std::map<juce::String, std::vector<int>> categoryIndex;
 
     // bounds calculados em resized(), usados em paint() para desenhar as molduras recuadas
-    juce::Rectangle<int> panelBounds, palettePanelBounds, fxPanelBounds, lcdPanelBounds,
-                         buttonPanelBounds, valueDialBounds, leftStripBounds, benderBounds;
+    d70ui::Layout layout;
+    juce::Rectangle<int> lcdPanelBounds;
+    juce::OwnedArray<juce::TextButton> panelBtns;   // botoes extras do painel (cursor, modos, BANK/NUMBER...)
+    int mode = 1, bankSel = 0;                      // 0 Performance, 1 Patch, 2 Tone ; BANK 1-8 (indice 0-7)
+    bool abState = false;
+    juce::String flashMsg; juce::uint32 flashUntilMs = 0;
+    void flash (const juce::String& m) { flashMsg = m; flashUntilMs = juce::Time::getMillisecondCounter() + 1800; }
+    juce::TextButton* addPanelButton (const juce::String& hint, std::function<void()> fn);
+    void setMode (int m, bool openList);
+    void applyListItem (int idx);                   // aplica o item idx da lista do modo atual (BANK*8+NUMBER)
+    void showCategoryMenu (juce::Component* anchor);
 
     // Teclado de 76 teclas (E1-G7, como o D-70 real) tocavel com o mouse.
     D70Keyboard keyboard;
-    D70Bender bender, modWheel; // Pitch Bender (mola) e Mod Wheel, ligados ao processador
+    float leverMod = 0.0f;
+    D70Lever lever;             // alavanca Bender/Modulacao (horizontal)
+    juce::Slider c1Slider { juce::Slider::LinearVertical, juce::Slider::NoTextBox };  // C1 = modulacao fixa (CC1)
+    juce::Slider brightSlider { juce::Slider::LinearVertical, juce::Slider::NoTextBox }; // BRIGHTNESS = Cutoff
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> brightAttach;
+    juce::Label c1Label, brightLabel;
 
     void refreshPresetList();                       // reconstroi botoes de categoria + atualiza labels
     void showToneListForCategory (const juce::String& category, juce::Component* anchor);
