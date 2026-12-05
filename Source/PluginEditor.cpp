@@ -50,8 +50,9 @@ D70Editor::D70Editor (D70Processor& p)
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& fc)
         {
-            if (fc.getResult().existsAsFile() && processor.loadSoundFont (fc.getResult()))
-                refreshPresetList();
+            if (! fc.getResult().existsAsFile()) return;
+            if (processor.loadSoundFont (fc.getResult())) { refreshPresetList(); flash ("SF2 carregado: " + juce::String (processor.getPresetNames().size()) + " tones"); }
+            else flash ("Falha no SF2: " + processor.soundFont.getLastError());
         });
     };
     syxTonesButton.setEnabled (false);
@@ -300,7 +301,7 @@ void D70Editor::resized()
     brightSlider.setBounds (L.brightness);
     lever.setBounds (L.lever);
     keyboard.setBounds (L.keyboard);
-    keyboard.setKeyWidth ((float) keyboard.getWidth() / 44.0f); // 44 teclas brancas em 76 teclas (E1-G7)
+    keyboard.setKeyWidth ((float) keyboard.getWidth() / 45.0f); // 45 teclas brancas em 76 teclas (E1-G7)
 }
 
 void D70Editor::refreshPresetList()

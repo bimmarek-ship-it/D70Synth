@@ -179,6 +179,7 @@ private:
     std::atomic<bool> legatoHint[2] { false, false }; // tecla anterior da metade ainda pressionada (portamento Auto)
     void retuneSoloVoices (int half, int voiceKey, int newNote); // legato: muda o tom sem retrigar
     int buttonState[4] { 0, 0, 0, 0 }; // CC80-83: ultimo estado (deteccao de borda)
+    juce::CriticalSection sfLock; // protege troca de SoundFont (UI) x processBlock (audio)
     juce::Synthesiser synth;
     juce::dsp::Chorus<float> chorus;
     juce::dsp::Reverb reverb;

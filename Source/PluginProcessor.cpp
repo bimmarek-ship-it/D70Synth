@@ -40,6 +40,14 @@ void D70Processor::tryLoadDefaultSoundFont()
 
 bool D70Processor::loadSoundFont (const juce::File& file)
 {
+    // O audio nao pode ler o SoundFont enquanto ele e recarregado (os Sounds guardam referencias
+    // para os presets antigos): para as vozes, remove os Sounds e segura o lock durante a troca.
+    const juce::ScopedLock sl (sfLock);
+    synth.allNotesOff (0, false);
+    synth.clearSounds();
+    currentPresetIndex = -1;
+    soloHalf[0] = soloHalf[1] = SoloHalf{};
+
     if (! soundFont.loadFromFile (file))
         return false;
 
@@ -160,6 +168,8 @@ void D70Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
 {
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
+    const juce::ScopedTryLock tryLock (sfLock);
+    if (! tryLock.isLocked()) { midi.clear(); return; } // SoundFont sendo trocado
 
     // Notas tocadas no teclado virtual do editor entram junto com o MIDI do host/USB.
     keyboardState.processNextMidiBuffer (midi, 0, buffer.getNumSamples(), true);
