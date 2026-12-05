@@ -69,7 +69,8 @@ D70Editor::D70Editor (D70Processor& p)
     };
 
     // "Tela LCD" retroiluminada mostrando o tone atual (como no visor do D-70 real).
-    addAndMakeVisible (lcd);
+    lcdLine1 = D70Lcd::fit ("   Super LA Synthesizer  D-70 clone");
+    lcdLine2 = D70Lcd::fit ("          Iniciando...");
     bootUntilMs = juce::Time::getMillisecondCounter() + 2500;
     lastFaderValues.assign ((size_t) faders.size(), -1.0f);
     startTimerHz (20);
@@ -136,6 +137,7 @@ void D70Editor::timerCallback()
     {
         l1 = "   Super LA Synthesizer  D-70 clone";
         l2 = processor.getPresetNames().isEmpty() ? "  Carregue um .sf2 para tocar" : "          Ready";
+        
     }
     else
     {
@@ -162,7 +164,12 @@ void D70Editor::timerCallback()
             if (processor.isHoldOn()) l2 = l2.paddedRight (' ', 33) + "Hold";
         }
     }
-    lcd.setLines (l1, l2);
+    l1 = D70Lcd::fit (l1); l2 = D70Lcd::fit (l2);
+    if (l1 != lcdLine1 || l2 != lcdLine2)
+    {
+        lcdLine1 = l1; lcdLine2 = l2;
+        repaint (lcdPanelBounds.expanded (6));
+    }
 }
 
 void D70Editor::renderOpenGL()
@@ -304,6 +311,12 @@ void D70Editor::paint (juce::Graphics& g)
         // bisel externo com aresta clara embaixo
         g.setColour (juce::Colours::white.withAlpha (0.18f));
         g.drawLine (lcd.getX() - 3, lcd.getBottom() + 4.5f, lcd.getRight() + 3, lcd.getBottom() + 4.5f, 1.0f);
+
+        // texto 40x2 do visor + etiqueta de versao (sempre visivel, para conferir qual build esta rodando)
+        D70Lcd::paintLines (g, lcd.reduced (3.0f, 2.0f), lcdLine1, lcdLine2);
+        g.setColour (juce::Colour (0xff1d2410).withAlpha (0.55f));
+        g.setFont (juce::FontOptions (8.0f, juce::Font::bold));
+        g.drawText ("v1.5.2", lcdPanelBounds.getRight() - 44, lcdPanelBounds.getY() + 1, 42, 9, juce::Justification::centredRight);
     }
 
     // Grade de botoes (categorias) com moldura recuada.
@@ -344,7 +357,6 @@ void D70Editor::resized()
 
     // LCD + botoes de carregar abaixo dele.
     lcdPanelBounds = { fxPanelBounds.getRight() + 28, 36, 250, 74 };
-    lcd.setBounds (lcdPanelBounds.reduced (3, 2));
     currentToneLabel.setBounds (lcdPanelBounds.getX() + 6, lcdPanelBounds.getY() + 4, lcdPanelBounds.getWidth() - 12, 34);
     sf2StatusLabel.setBounds (lcdPanelBounds.getX() + 6, lcdPanelBounds.getBottom() - 32, lcdPanelBounds.getWidth() - 12, 28);
     sf2StatusLabel.setMinimumHorizontalScale (0.7f);

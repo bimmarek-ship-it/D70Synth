@@ -268,3 +268,19 @@ Rodando o motor de voz sem interface (JUCE core/audio_basics + SF2Voice/SF2Sound
 
 ## Se a geracao do CMake falhar (v1.3.1)
 O CMakeLists.txt agora aceita `-DJUCE_PATH=<pasta do JUCE 8.0.4>` para nao depender do download (git/internet/proxy) durante a geracao; `CMakePresets.json` baixou para version 3 (CMake 3.21+). Para achar a causa, abra o log completo (Visual Studio: Saida > "CMake"; linha de comando: `cmake -B build -G "Visual Studio 17 2022" -A x64`) e procure a primeira linha "CMake Error". Causas comuns: sem git no PATH, sem acesso ao github.com, pasta `build` antiga/corrompida (apague e gere de novo), caminho do projeto muito longo ou com acentos.
+
+## .syx embutido (v1.4)
+O banco de fabrica `d70_orig.syx` (128 Tones, 128 Patches, 64 Performances) agora vem **dentro do plugin** (`Source/EmbeddedSyx.h`, inline, gerado do arquivo em `Assets/Syx/`): os botoes Tones/Patches/Perfs ja ficam ativos ao abrir, e basta carregar o `.sf2` (ou deixa-lo na pasta de instalacao). O botao "Outro .syx" continua disponivel para trocar por um banco seu.
+
+## Visor LCD 40x2 (v1.5)
+Com base nos textos do firmware v1.19 (enviados pelo usuario; so referencia de interface, nenhum codigo foi copiado — lista em `Docs/D70_LCD_texts.txt`), o visor virou uma grade de **40 colunas x 2 linhas** (`Source/D70Lcd.h`), como o D-70 real:
+- Linha 1: nome do Tone/Patch/Performance atual ("Pc ..." quando vem do .syx).
+- Linha 2: valores da Tone Palette (`Cut/Res/Atk/Rel`, 0-127); ao mexer em qualquer fader (mouse, MIDI CC ou automacao) mostra por ~1,8 s `Nome [####------] valor`; "Hold" aparece quando o pedal esta ligado.
+- Tela de abertura de 2,5 s.
+Estrutura do firmware que serve de guia para proximas telas: F1 Performance, F2 Patch, F3 Tone, F4 Rhythm Setup, F5 System Setup, 29 paginas de edicao ("1.KB PRM" ... "29.Tx CH Name"), efeitos (Chorus 1/2, FB-Chorus, Flanger, Short Delay, Pre/Post Reverb, Room 1-3, Hall 1-2, Gate Reverb, Delay, Cross Delay).
+
+### v1.5.1 – correcao do visor em branco
+O visor 40x2 desenhava um caractere por vez em caixas de ~5 px; agora cada linha e desenhada inteira com fonte monoespacada dimensionada para caber nas 40 colunas (testado renderizando o desenho com o JUCE graphics aqui). A tela de abertura mostra "v1.5.1" no canto: se o visor continuar em branco e essa etiqueta nao aparecer, o executavel em uso nao e esta versao.
+
+### v1.5.2 – visor desenhado no paint() do editor
+O visor deixou de ser um Component filho: as 2 linhas sao desenhadas em `D70Editor::paint()` (mesmo caminho do fundo verde e dos rotulos, que aparecem), com `repaint` da area do LCD a cada mudanca (timer de 20 Hz). Inicia com "Iniciando..." e uma etiqueta fixa "v1.5.2" no canto do visor, que aparece mesmo sem nenhum texto — serve para conferir qual build esta rodando.

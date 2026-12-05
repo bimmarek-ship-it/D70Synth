@@ -1,0 +1,334 @@
+# Textos do visor extraidos do firmware v1.19 (referencia de UI; sem codigo)
+Clear all memory
+Are You Sure ? <Yes = ENTER>
+Initializing .......
+haoava}aaaih2i
+cajaqaxa(a
+to Screen
+Setting
+Select
+RolandU-110 N
+SN-U110-SN-SPLA-
+!01@APQ`apq
+$%45DETUdetu
+Roland D-70 D
+7? Card
+HFHFH
+Slot A(
+Slot B(
+Internal(I
+Level
+K.Shift
+Cutoff
+Reso
+Attack
+Release
+F.Tune
+Volume
+Xpose
+=>?@UVWX"
+Performance
+Patch
+Y+Y+Y+Y+Y+Y+Y+Y+YDYDYDYDYDYDYDYDY
+Name Delete
+Sure? Press ENTER please
+Handshake
+Are you sure?  Press ENTER please.
+Complete
+lylgl
+nszsZsas
+Bulk dump
+Bulk load
+--:--:--   EXIT for END
+Error
+,Dttv
+.Dttv
+3Dttv
+rDttv
+Write complete.
+MIDI CTRL Map
+Bender  A.Touch   Mod   C1/Exp  Pedal
+Copy from
+Exchange
+Initialize
+Are you sure?
+Press ENTER please.
+Sostenuto
+10.Palette L-1
+11.Palette L-2
+12.Palette U-3
+13.Palette U-4
+ABCDEFGHIJKLMNOPQRSTUV-W9X0Y1Z2/3+4*5#6.7,8!  abcdefghijklmnopqrstuv-w9x0y1z2/3+4*5#6.7,8!
+CBF@EA6789:;<=>?
+ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-/+*#.,!
+Controller Map
+t*upu
+u8vwv
+v,wew
+x<xox
+z(zOztz
+&ORT]_bux{
+$PHTL`Xxl
+!" #!$%&$'%+*-+,*456475>@@>B?DEFDGEPLRPNKUVWUXV^``^b_defdgeqrsptrvwxvyw}~
+"&),048=BGNT\fq
+"$')+.02579<>@CEGJLNQSUX
+"$&(*,.02468:<>@BDFHJLNPRTVX-0258:<>@BDEGHJKLNOPQRSTUVVWXYYZ469;=?ABDEGHJKLMOPQRSTTUVWXXYZZ[469;=?ABDEGHJKLMOPQRSTTUVWXXYZZ[
+E E G0G0I@I@KPKPM`M`OpOpQ
+_ _ c@c@gPgPkpkpo
+Display
+Layer
+Split
+K.Assgn
+Output
+Porta
+Threshold
+P.Mode
+Assign
+P.Time
+Legato
+Media
+Source
+Octave
+Reverb
+Feedback
+Chorus
+Direct
+Depth
+Delay
+KBpart
+Synthe
+Rhythm
+Prior
+Effect
+A.Feel
+F1:Performance
+F2:Patch
+F3:Tone
+F4:Rhythm
+Setup
+F5:System
+Perform
+System
+Function
+Value
+Destination
+PartSet
+2.Part
+[Part
+Analog
+P.Change
+Priority
+[Bender
+(Pitch
+Bend)
+[Hold
+Pedal
+4.MIDI
+[MIDI
+(Bender)
+(C.Chg64/Hold-1)
+5.MIDI
+Curve
+Point
+6.MIDI
+Palette
+7.Effector
+8.Patch
+Common
+Velocity
+P.PRM
+9.Patch
+PortRx
+.Palette
+14.Tone
+Orig.
+Number
+Start
+Length
+T.PRM
+Pitch
+15.Tone
+P.Coarse
+P.Fine
+16.Tone
+Filter
+V.Curve
+R.Velo
+17.Tone
+V.Sens
+18.Tone
+Waveform
+Offset
+23.Rhythm
+Shift
+R.PRM
+19.Rhythm
+20.Rhythm
+21.Rhythm
+22.Rhythm
+24.System
+M.Tune
+HoldPedal
+Control
+Exclusive
+Local
+25.D.Xfer
+Direction:Internal
+Sound
+Press
+please.
+Trnsfer
+Format
+Cancel
+26.D.Xfer
+Device(Bulk)
+Number:12
+Mode:Dump
+27.D.Xfer
+28.D.Xfer
+Orig.Tone(PCM)Play
+Schizoid
+Music
+Persing
+Copyright
+{r   Chorus 1
+Chorus 2
+FB-Chorus
+Flanger
+Short Delay
+/r Pre Reverb
+Post Reverb
+r     Room 1
+Room 2
+Room 3
+Hall 1
+Hall 2
+Gate Reverb
+Cross Delay
+qTVF Cutoff
+TVA Level
+LFO Pitch
+LFO TVF
+LFO TVA
+Pitch Bend
+Portamento Time
+qLFO Pitch
+Octave Up
+Octave Down
+After Touch
+Bender Up
+Bender Down
+Lower
+Upper
+Both
+o    Hold
+Sostnuto
+oPerform
+Effector
+Cont Map
+oLayer
+Zone
+|oPoly
+boNorm
+HoNorm
+3oNorm
+nTriangle
+Sine
+Square
+Random
+Cn  LPF
+Bypss
+------Mod   BreathFoot  P.TimeData  VolumeBal   Pan   Exp   Gen-1 Gen-2 Gen-3 Gen-4 Hold-1Porta Soste Soft  Hold-2Gen-5 Gen-6 Gen-7 Gen-8 EffectTrem  ChorusSelestPhaser
+1.KB PRM       ) 2.Part Setting * 3.Int CTRL Map + 4.MIDI CTRL Map, 5.MIDI OUT     - 6.MIDI Palette . 7.Effector     / 8.Patch Common 0 9.Patch L/U PRM110.Palette L-1  211.Palette L-2  312.Palette U-3  413.Palette U-4  514.Tone PRM     615.Tone Pitch   716.Tone TVF     817.Tone TVA     918.Tone LFO     :19.Rhythm PRM   ;20.Rhythm Pitch <21.Rhythm TVF   =22.Rhythm TVA   >23.Rhythm Common?24.System Setup @25.D.Xfer I
+C  A26.D.Xfer I
+M  B27.D.Xfer C
+M  C28.D.Xfer T
+M  D29.Tx CH Name   E
+PCM PERFOM
+PCM PATCH
+@@@@@PCM TONE  @
+Internal Memory Protect On! (EXIT)
+RAM Card Memory Protect On! (EXIT)
+Improper RAM Card! (EXIT)
+No RAM Card! (EXIT)
+RAM Card Data Error! (EXIT)
+RAM Card Battery Low! (EXIT)
+Improper PCM Card! Slot A (EXIT)
+Improper PCM Card! Slot B (EXIT)
+Internal Battery Low! (EXIT)
+Transmitting Exclusive
+Receiving Exclusive
+Exclusive Data Error! (EXIT)
+Exclusive Communication Error! (EXIT)
+Handshake Mode Timeout Occured! (EXIT)
+MIDI Buffer Full! (EXIT)
+Check Destination Numbers!
+Too much note event (EXIT)
+Write
+WRITE
+Command
+F1:Copy
+F2:Initialize
+F3:Exchange
+F5:Store
+Exchnge
+Store
+Multi
+Timbre
+COMMAND
+Please.
+F4:Orig.
+Part:CH
+Part.
+Parts.
+PartOff
+[Part-
+PartSel
+Search
+Decimal
+Group
+!"#$$%&'()*+,-./01245678:;<=?@ACDFGHJKMOPRSUWXZ\^`acegikmortvxz}
+!#$&()+-.023578:<>?ACDFHIKMNPRSUWXZ\^_acdfhiknnooppqqrssttuuvvwxxyyzz{{|}}~
+!"#$&'()+,-.01235678:;<=?@ABDEFHJLNPRTVXZ\^`bdfhjlnprtvx{{{{{{|||||}}}}}}~~~~
+!"$%'(*+-/13579;>@BEHKMPTWZ^aeimrv{
+!#&(*,.03579;=@BDFHJMOQSUWZ\^`bdgghhijjkllmnnoppqrrsstuuvwwxyyz{{|}}~
+HIJKLM
+MNOPQRSTUV
+"$&(*,-/13579;=?ACEGHJLNPRTVXZ\^`bdfhjlnprtvxz{}
+awg9mAs
+_ssssssssnnnnnnnniiiiiiiidddddddd________ZZZZZZZZUUUUUUUUPPPPPPPPKKKKKKKKAAAAAAAA--------(((((###########
+TVF Piano @
+A.PIANO 4
+SYN.TRI
+$*06<BHNTZrstuvwxyz{|}
+NOISE 2
+SYN.SAW 2
+(,27>CKQU[
+R.ORGAN
+E.ORGAN 1
+EP WAVE
+PAN PIPES
+KSYN.VOX 2
+GWLZ/Z
+8UBU=X>\
+JJN^IT
+;X>SBH
+pBender
+A.Touch
+Modulation
+Hold Pedal
+C1/Exp Pedal
+Pedal SW
+psemi
+EmBender
+KDN}w$
+@QEKd')
+VIEKd')
+@<@LTNP;
+Special Thanks To:                                                                 Eric Persing                          Adrian Scott                             David Bristol                        Motokazu Shinoda
+Extend Product Mode
+F.1 : Bulk Dump All Memory to MIDI      F.2 : Bulk Load All Memory from MIDI    F.3 : Write Card ID                                                                                                   DumpAll LoadAll NewCard   ---     ---
+Service Mode
+Adjust Trim Pot                                   A/D Value Display             Bender:      Bright :      Palet1:      Modul :      EV-5   :      Palet2:      Press :      Battery:      Palet3:      C1    :      Card   :      Palet4:
+Roland Super LA Synthesizer D-70
+Version 1.19                          March - 09 - 1993             Copyright (C) 1990 - 1993 Roland Corp.           All rights reserved

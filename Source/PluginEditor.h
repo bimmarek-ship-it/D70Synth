@@ -49,7 +49,7 @@ private:
     void showSysexToneList();
     void showSysexPatchList();
     juce::OwnedArray<juce::TextButton> categoryButtons; // um botao por categoria de instrumento (Piano, Cordas, ...)
-    D70Lcd lcd;                          // visor 40x2; usa os labels abaixo como fonte (ficam ocultos)
+    juce::String lcdLine1, lcdLine2;     // visor 40x2 (desenhado em paint()); usa os labels abaixo como fonte (ocultos)
     std::vector<float> lastFaderValues;
     int lastTouchedFader = -1;
     juce::uint32 touchedAtMs = 0, bootUntilMs = 0;
