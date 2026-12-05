@@ -69,14 +69,18 @@ D70Editor::D70Editor (D70Processor& p)
     };
 
     // "Tela LCD" retroiluminada mostrando o tone atual (como no visor do D-70 real).
-    addAndMakeVisible (currentToneLabel);
+    addAndMakeVisible (lcd);
+    bootUntilMs = juce::Time::getMillisecondCounter() + 2500;
+    lastFaderValues.assign ((size_t) faders.size(), -1.0f);
+    startTimerHz (20);
+    addChildComponent (currentToneLabel);
     currentToneLabel.setJustificationType (juce::Justification::centredLeft);
     // LCD do D-70 real: fundo verde-amarelado palido, caracteres escuros.
     currentToneLabel.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 17.0f, juce::Font::bold));
     currentToneLabel.setColour (juce::Label::textColourId, juce::Colour (0xff1d2410));
     currentToneLabel.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
 
-    addAndMakeVisible (sf2StatusLabel);
+    addChildComponent (sf2StatusLabel);
     sf2StatusLabel.setJustificationType (juce::Justification::centredLeft);
     sf2StatusLabel.setFont (juce::FontOptions (10.0f));
     sf2StatusLabel.setColour (juce::Label::textColourId, juce::Colour (0xff3b4526));
@@ -112,7 +116,54 @@ D70Editor::D70Editor (D70Processor& p)
     glContext.attachTo (*this);
 }
 
-D70Editor::~D70Editor() { setLookAndFeel (nullptr); glContext.detach(); }
+D70Editor::~D70Editor() { stopTimer(); setLookAndFeel (nullptr); glContext.detach(); }
+
+void D70Editor::timerCallback()
+{
+    const auto now = juce::Time::getMillisecondCounter();
+
+    // detecta qual fader mexeu (por mouse, MIDI CC ou automacao)
+    for (int i = 0; i < faders.size(); ++i)
+    {
+        const float v = (float) faders[i]->getValue();
+        auto& last = lastFaderValues[(size_t) i];
+        if (last >= 0.0f && std::abs (v - last) > 1.0e-4f) { lastTouchedFader = i; touchedAtMs = now; }
+        last = v;
+    }
+
+    juce::String l1, l2;
+    if (now < bootUntilMs)
+    {
+        l1 = "   Super LA Synthesizer  D-70 clone";
+        l2 = processor.getPresetNames().isEmpty() ? "  Carregue um .sf2 para tocar" : "          Ready";
+    }
+    else
+    {
+        l1 = currentToneLabel.getText().replace ("[.syx] ", "Pc ");
+        if (l1.isEmpty()) l1 = "(nenhum tone selecionado)";
+
+        if (lastTouchedFader >= 0 && now - touchedAtMs < 1800)
+        {
+            auto& sl = *faders[lastTouchedFader];
+            const double lo = sl.getMinimum(), hi = sl.getMaximum();
+            const double norm = hi > lo ? (sl.getValue() - lo) / (hi - lo) : 0.0;
+            const int bars = juce::jlimit (0, 20, (int) std::lround (norm * 20.0));
+            l2 = juce::String (kPanelControls[lastTouchedFader].name).paddedRight (' ', 10)
+                 + "[" + juce::String::repeatedString ("#", bars) + juce::String::repeatedString ("-", 20 - bars) + "] "
+                 + juce::String ((int) std::lround (norm * 127.0));
+        }
+        else
+        {
+            // linha 2: valores dos 4 faders da Tone Palette (como a tela de Palette do original)
+            auto val = [this] (int idx) { auto& sl = *faders[idx]; const double lo = sl.getMinimum(), hi = sl.getMaximum();
+                                          return (int) std::lround ((hi > lo ? (sl.getValue() - lo) / (hi - lo) : 0.0) * 127.0); };
+            l2 = "Cut " + juce::String (val (1)) + " Res " + juce::String (val (2))
+               + " Atk " + juce::String (val (3)) + " Rel " + juce::String (val (4));
+            if (processor.isHoldOn()) l2 = l2.paddedRight (' ', 33) + "Hold";
+        }
+    }
+    lcd.setLines (l1, l2);
+}
 
 void D70Editor::renderOpenGL()
 {
@@ -293,6 +344,7 @@ void D70Editor::resized()
 
     // LCD + botoes de carregar abaixo dele.
     lcdPanelBounds = { fxPanelBounds.getRight() + 28, 36, 250, 74 };
+    lcd.setBounds (lcdPanelBounds.reduced (3, 2));
     currentToneLabel.setBounds (lcdPanelBounds.getX() + 6, lcdPanelBounds.getY() + 4, lcdPanelBounds.getWidth() - 12, 34);
     sf2StatusLabel.setBounds (lcdPanelBounds.getX() + 6, lcdPanelBounds.getBottom() - 32, lcdPanelBounds.getWidth() - 12, 28);
     sf2StatusLabel.setMinimumHorizontalScale (0.7f);

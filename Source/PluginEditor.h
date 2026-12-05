@@ -9,11 +9,12 @@
 #include "D70LookAndFeel.h"
 #include "D70Keyboard.h"
 #include "D70Bender.h"
+#include "D70Lcd.h"
 
 // Editor com painel 3D (OpenGL). O corpo do teclado, botoes e knobs serao
 // modelados a partir das fotos/medidas do D-70 original; por ora e um
 // painel base com os controles ligados aos parametros.
-class D70Editor : public juce::AudioProcessorEditor, private juce::OpenGLRenderer
+class D70Editor : public juce::AudioProcessorEditor, private juce::OpenGLRenderer, private juce::Timer
 {
 public:
     explicit D70Editor (D70Processor&);
@@ -25,6 +26,7 @@ public:
 private:
     void newOpenGLContextCreated() override {}
     void renderOpenGL() override;
+    void timerCallback() override;      // atualiza o visor LCD 40x2 (nome, valores dos faders, mensagens)
     void openGLContextClosing() override {}
 
     D70Processor& processor;
@@ -47,6 +49,10 @@ private:
     void showSysexToneList();
     void showSysexPatchList();
     juce::OwnedArray<juce::TextButton> categoryButtons; // um botao por categoria de instrumento (Piano, Cordas, ...)
+    D70Lcd lcd;                          // visor 40x2; usa os labels abaixo como fonte (ficam ocultos)
+    std::vector<float> lastFaderValues;
+    int lastTouchedFader = -1;
+    juce::uint32 touchedAtMs = 0, bootUntilMs = 0;
     juce::Label currentToneLabel;
     juce::Label sf2StatusLabel;
     std::unique_ptr<juce::FileChooser> chooser;

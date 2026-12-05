@@ -23,7 +23,8 @@ set(D70_SOURCES
     Source/D70LookAndFeel.h
     Source/SysexPatchParser.h
     Source/D70Keyboard.h
-    Source/D70Bender.h)
+    Source/D70Bender.h
+    Source/D70Lcd.h)
 set(D70_MISSING "")
 foreach(f IN LISTS D70_SOURCES)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${f}")
@@ -80,7 +81,8 @@ target_sources(D70Synth PRIVATE
     Source/D70LookAndFeel.h
     Source/SysexPatchParser.h
     Source/D70Keyboard.h
-    Source/D70Bender.h)
+    Source/D70Bender.h
+    Source/D70Lcd.h)
 
 target_compile_definitions(D70Synth PUBLIC
     JUCE_WEB_BROWSER=0
