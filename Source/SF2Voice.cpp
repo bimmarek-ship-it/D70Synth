@@ -25,25 +25,53 @@ void SF2Voice::startNote (int midiNoteNumber, float velocity, juce::SynthesiserS
     if (matches.empty()) { clearCurrentNote(); return; }
     sampleDataPtr = &ps->file.getSampleData();
 
-    voiceHalf = ps->half; soundNote = midiNoteNumber; voicePortaOn = ps->portaOn;
-    portaCoef = std::exp (-1.0 / ((0.02 + std::pow (ps->portaTime / 127.0, 2.0) * 2.0) * getSampleRate()));
+    bool pOn = ps->portaOn, pAuto = ps->portaAuto; int pTime = ps->portaTime;
+    if (portaManualOn != nullptr && portaManualOn->load())
+    {   // botao PORTAMENTO do painel: glide em toda nota, tempo manual
+        pOn = true; pAuto = false;
+        pTime = portaManualTime != nullptr ? portaManualTime->load() : 40;
+    }
+    voiceHalf = ps->half; soundNote = midiNoteNumber; voicePortaOn = pOn;
+    const double portaT = 0.02 + std::pow (pTime / 127.0, 2.0) * 2.0;
+    portaCoef = std::exp (-1.0 / (portaT * getSampleRate()));
     glideCents = 0.0; glideCoef = 1.0;
-    const bool legatoOk = ! ps->portaAuto || (ps->legatoFlag != nullptr && ps->legatoFlag->load());
-    if (ps->portaOn && legatoOk && ps->lastNote >= 0 && ps->lastNote != midiNoteNumber)
+    const bool legatoOk = ! pAuto || (ps->legatoFlag != nullptr && ps->legatoFlag->load());
+    if (pOn && legatoOk && ps->lastNote >= 0 && ps->lastNote != midiNoteNumber)
     {
-        const double t = 0.02 + std::pow (ps->portaTime / 127.0, 2.0) * 2.0;
         glideCents = (ps->lastNote - midiNoteNumber) * 100.0;
-        glideCoef = std::exp (-1.0 / (t * getSampleRate()));
+        glideCoef = portaCoef;
     }
     ps->lastNote = midiNoteNumber;
 
     ownShaping = ps->ownShaping;
-    tuneOffsetCents = ps->keyShift * 100.0 + (double) ps->fineCents;
+    startFine = ps->fineCents.load();
+    tuneOffsetCents = ps->keyShift * 100.0 + (double) startFine
+                    + ((ps->ownShaping && ps->tone.valid && (toneEngineOn == nullptr || toneEngineOn->load())) ? (double) ps->tone.pitchCents : 0.0);
     ownCutoff = ps->ownCutoff; ownResonance = ps->ownResonance; ownLevel = ps->ownLevel;
-    const float attackSrc  = ownShaping ? ps->ownAttack  : (attackParam  != nullptr ? attackParam->load()  : 0.0f);
-    const float releaseSrc = ownShaping ? ps->ownRelease : (releaseParam != nullptr ? releaseParam->load() : 0.0f);
-    const float attackAdd  = attackSrc  * 2.0f; // ate +2s
-    const float releaseAdd = releaseSrc * 3.0f; // ate +3s
+    oneShot = ps->oneShot;
+    sendRev = ps->outputAssign < 0 || ps->outputAssign == 1;
+    sendCho = ps->outputAssign < 0 || ps->outputAssign == 2;
+    toneActive = ownShaping && ps->tone.valid && (toneEngineOn == nullptr || toneEngineOn->load());
+    if (toneActive)
+    {
+        shape = ps->tone; toneVel = midiVel / 127.0f; lfoTime = 0.0f; lfoPh = 0.0f; lfoSH = 0.0f;
+        // Env Time on Velocity: velocity alta encurta ataque/decays (ate ~40 passos do valor 0-127; escala aproximada)
+        int tvaP[7], tvfP[7];
+        for (int i = 0; i < 7; ++i) { tvaP[i] = shape.tva[i]; tvfP[i] = shape.tvf[i]; }
+        const int dA = (int) std::lround (toneVel * shape.tvaTimeVel / 127.0f * 40.0f), dF = (int) std::lround (toneVel * shape.tvfTimeVel / 127.0f * 40.0f);
+        for (int i : { 0, 2, 4 }) { tvaP[i] = juce::jmax (0, tvaP[i] - dA); tvfP[i] = juce::jmax (0, tvfP[i] - dF); }
+        tvaEnv.start (tvaP, getSampleRate(), (int) std::lround (ps->ownAttack.load() * 127.0f));
+        tvfEnv.start (tvfP, getSampleRate());
+        cutKFMul = ps->fixedPitch ? 1.0f : std::exp2 (juce::jlimit (-4.0f, 4.0f, (midiNoteNumber - 60) / 12.0f * pitchKeyFollowFactor (shape.cutoffKF)));
+        pEnvCents = (shape.pEnvAD - 12) * 100.0f; pEnvTarget = 0.0f; pEnvInc = 0.0f;
+        if (shape.pEnvAD != 12) pitchEnvGo (0.0f, shape.pEnvA); else pEnvCents = 0.0f;
+        if (! ps->fixedPitch)
+            tuneOffsetCents += (double) (pitchKeyFollowFactor (shape.pitchKF) - 1.0f) * (midiNoteNumber - 60) * 100.0;
+    }
+    const float attackSrc  = ownShaping ? ps->ownAttack.load()  : (attackParam  != nullptr ? attackParam->load()  : 0.0f);
+    const float releaseSrc = ownShaping ? ps->ownRelease.load() : (releaseParam != nullptr ? releaseParam->load() : 0.0f);
+    const float attackAdd  = toneActive ? 0.0f : attackSrc  * 2.0f; // ate +2s (o motor de Tone usa o TVA do Tone)
+    const float releaseAdd = toneActive ? 0.0f : releaseSrc * 3.0f; // ate +3s
     filterCapHz = 20000.0f;
 
     for (auto& m : matches)
@@ -70,15 +98,15 @@ void SF2Voice::startNote (int midiNoteNumber, float velocity, juce::SynthesiserS
         const int rootKey = g.get (58 /*overridingRootKey*/, -1) >= 0 ? g.get (58, -1) : sample->originalPitch;
         const double coarse = g.get (51 /*coarseTune*/, 0);
         const double fine   = g.get (52 /*fineTune*/, 0) + sample->pitchCorrectionCents;
-        const double noteDiffCents = (midiNoteNumber - rootKey) * 100.0 + coarse * 100.0 + fine + tuneOffsetCents;
+        const double noteDiffCents = (ps->fixedPitch ? 0 : (midiNoteNumber - rootKey)) * 100.0 + coarse * 100.0 + fine + tuneOffsetCents;
         const double ratioPitch = std::pow (2.0, noteDiffCents / 1200.0);
         layer.posDelta = ratioPitch * (sample->sampleRate / getSampleRate());
 
         const int sampleModes = g.get (54 /*sampleModes*/, 0);
         layer.looping = (sampleModes == 1 || sampleModes == 3) && layer.loopEnd > layer.loopStart;
 
-        layer.gain = centibelsToGain ((int16_t) g.get (48 /*initialAttenuation*/, 0)) * ps->shapeVelocity (velocity) * ps->velocityWeight (midiVel) * ps->sectionGain;
-        layer.pan = juce::jlimit (-1.0f, 1.0f, g.get (17 /*pan*/, 0) / 500.0f + ps->sectionPan);
+        layer.gain = centibelsToGain ((int16_t) g.get (48 /*initialAttenuation*/, 0)) * ps->shapeVelocity (velocity) * ps->velocityWeight (midiVel) * ps->partGain;  // Level da Secao e aplicado ao vivo em renderNextBlock
+        layer.pan = juce::jlimit (-1.0f, 1.0f, g.get (17 /*pan*/, 0) / 500.0f); // Pan da Secao: ao vivo em renderNextBlock
 
         filterCapHz = juce::jmin (filterCapHz, filterFcCentsToHz ((int16_t) g.get (8 /*initialFilterFc*/, 13500)));
 
@@ -102,7 +130,15 @@ void SF2Voice::startNote (int midiNoteNumber, float velocity, juce::SynthesiserS
 
 void SF2Voice::stopNote (float, bool allowTailOff)
 {
-    if (allowTailOff) { for (auto& l : layers) l.env.noteOff(); }
+    if (allowTailOff && oneShot) return;   // Rhythm sem sustain: o note-off nao corta
+    if (allowTailOff && toneActive)
+    {   // motor de Tone: o TVA/TVF do Tone fazem o release; o fim da voz e quando o TVA zera
+        const auto* lps = dynamic_cast<SF2PresetSound*> (getCurrentlyPlayingSound().get());
+        tvaEnv.release (lps != nullptr ? (int) std::lround (lps->ownRelease.load() * 127.0f) : shape.tva[6]);
+        tvfEnv.release (shape.tvf[6]);
+        if (shape.pEnvRD != 12) pitchEnvGo ((shape.pEnvRD - 12) * 100.0f, shape.pEnvR);
+    }
+    else if (allowTailOff) { for (auto& l : layers) l.env.noteOff(); }
     else { layers.clear(); clearCurrentNote(); }
 }
 
@@ -110,11 +146,20 @@ void SF2Voice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, 
 {
     if (layers.empty()) return;
 
+    // Valores ao vivo da Secao (Tone Palette): Level, Pan, Tuning, Cutoff, Resonance
+    const auto* lps = dynamic_cast<SF2PresetSound*> (getCurrentlyPlayingSound().get());
+    const float secGain = lps != nullptr ? lps->sectionGain.load() : 1.0f;
+    const float secPan  = lps != nullptr ? lps->sectionPan.load()  : 0.0f;
+    const float liveTune = lps != nullptr ? lps->fineCents.load() - startFine : 0.0f;
+    if (ownShaping && lps != nullptr)
+    { ownCutoff = lps->ownCutoff.load(); ownResonance = lps->ownResonance.load(); ownLevel = lps->ownLevel.load(); }
+
     // Fader "Cutoff": 0..1 mapeado em 20 Hz..20 kHz (log). Fader "Resonance": Q de 0.7 a 8.
     const float cutoffSlider = ownShaping ? ownCutoff : (cutoffParam != nullptr ? cutoffParam->load() : 1.0f);
     const float resonanceSlider = ownShaping ? ownResonance : (resonanceParam != nullptr ? resonanceParam->load() : 0.0f);
     const float sliderCutoffHz = 20.0f * std::pow (1000.0f, cutoffSlider);
-    const float finalCutoffHz = juce::jmin (sliderCutoffHz, filterCapHz);
+    const float brightness = brightnessParam != nullptr ? brightnessParam->load() : 0.5f; // BRIGHTNESS: +-2 oitavas
+    const float finalCutoffHz = juce::jlimit (20.0f, 20000.0f, juce::jmin (sliderCutoffHz, filterCapHz) * std::exp2 ((brightness - 0.5f) * 4.0f));
     const float q = 0.7f + resonanceSlider * 7.3f;
     const float toneGain = ownShaping ? (0.3f + ownLevel * 1.4f)
                                       : (toneLevelParam != nullptr ? (0.3f + toneLevelParam->load() * 1.4f) : 1.0f);
@@ -141,7 +186,34 @@ void SF2Voice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, 
         lfoPhase += lfoInc;
         if (lfoPhase > juce::MathConstants<float>::twoPi) lfoPhase -= juce::MathConstants<float>::twoPi;
         glideCents *= glideCoef;
-        const float cents = (float) glideCents + bendCents + mod * vibDepth * std::sin (lfoPhase);
+        float toneGainNow = 1.0f, toneCents = 0.0f, toneCutMul = 1.0f;
+        if (toneActive)
+        {
+            const float tva = tvaEnv.next(), tvf = tvfEnv.next();
+            if (pEnvInc != 0.0f) { pEnvCents += pEnvInc; if ((pEnvInc > 0.0f) == (pEnvCents >= pEnvTarget)) { pEnvCents = pEnvTarget; pEnvInc = 0.0f; } }
+            lfoTime += 1.0f / (float) getSampleRate();
+            const float delayS = shape.lfoDelay * 0.15f, riseS = shape.lfoRise * 0.2f;
+            const float fade = lfoTime < delayS ? 0.0f : (riseS <= 0.0f ? 1.0f : juce::jmin (1.0f, (lfoTime - delayS) / riseS));
+            const float rateHz = 0.1f * std::pow (300.0f, shape.lfoRate / 127.0f);
+            lfoPh += rateHz / (float) getSampleRate();
+            if (lfoPh >= 1.0f) { lfoPh -= 1.0f; lfoSH = (float) (std::rand() % 2001 - 1000) * 0.001f; }
+            float w = 0.0f;
+            switch (shape.lfoWave)
+            {
+                case 0: w = lfoPh < 0.5f ? 4.0f * lfoPh - 1.0f : 3.0f - 4.0f * lfoPh; break;            // triangulo
+                case 1: w = std::sin (juce::MathConstants<float>::twoPi * lfoPh); break;                // seno
+                case 2: w = lfoPh < 0.5f ? 1.0f : -1.0f; break;                                         // quadrada
+                case 3: w = 2.0f * lfoPh - 1.0f; break;                                                 // dente de serra
+                default: w = lfoSH; break;                                                              // aleatoria
+            }
+            const float lfo = w * fade;
+            const float velFactor = 1.0f - (shape.tvfDepthVelo / 127.0f) * (1.0f - toneVel);
+            const float depth = (shape.tvfDepth - 64) / 63.0f * velFactor;
+            toneCutMul = cutKFMul * std::exp2 (tvf * depth * 4.0f + lfo * ((shape.tvfMod - 64) / 63.0f) * 2.0f);
+            toneCents = lfo * ((shape.pitchMod - 64) / 63.0f) * 200.0f + pEnvCents;
+            toneGainNow = tva * juce::jmax (0.0f, 1.0f + lfo * ((shape.tvaMod - 64) / 63.0f) * 0.5f);
+        }
+        const float cents = (float) glideCents + toneCents + liveTune + bendCents + mod * vibDepth * std::sin (lfoPhase);
         const double pitchMul = (cents == 0.0f) ? 1.0 : std::pow (2.0, (double) cents / 1200.0);
 
         float left = 0.0f, right = 0.0f;
@@ -172,23 +244,31 @@ void SF2Voice::renderNextBlock (juce::AudioBuffer<float>& out, int startSample, 
             const float s = data[i0] + frac * (data[i0 + 1] - data[i0]);
 
             const float e = layer.env.getNextSample();
-            const float sig = s * layer.gain * e * toneGain;
-            left  += sig * (layer.pan <= 0.0f ? 1.0f : 1.0f - layer.pan);
-            right += sig * (layer.pan >= 0.0f ? 1.0f : 1.0f + layer.pan);
+            const float lp = juce::jlimit (-1.0f, 1.0f, layer.pan + secPan);
+            const float sig = s * layer.gain * e * toneGain * secGain * toneGainNow;
+            left  += sig * (lp <= 0.0f ? 1.0f : 1.0f - lp);
+            right += sig * (lp >= 0.0f ? 1.0f : 1.0f + lp);
 
             layer.pos += layer.posDelta * pitchMul;
             if (layer.env.isActive()) anyActive = true;
             else layer.sample = nullptr; // envelope (release) terminou: esta camada para de soar
         }
 
+        if (toneActive) voiceCutoffHz = juce::jlimit (20.0f, 20000.0f, voiceCutoffHz * toneCutMul);
         filterL.update (voiceCutoffHz, q);
         filterR.update (voiceCutoffHz, q);
-        left  = filterL.processLowpass (left) * modGain;
-        right = filterR.processLowpass (right) * modGain;
+        left  = (toneActive ? filterL.process (left, shape.tvfMode) : filterL.processLowpass (left)) * modGain;
+        right = (toneActive ? filterR.process (right, shape.tvfMode) : filterR.processLowpass (right)) * modGain;
 
         if (out.getNumChannels() > 0) out.addSample (0, startSample + i, left);
         if (out.getNumChannels() > 1) out.addSample (1, startSample + i, right);
+        if (out.getNumChannels() >= 6)   // barramentos de envio: 2/3 = Reverb, 4/5 = Chorus
+        {
+            if (sendRev) { out.addSample (2, startSample + i, left); out.addSample (3, startSample + i, right); }
+            if (sendCho) { out.addSample (4, startSample + i, left); out.addSample (5, startSample + i, right); }
+        }
 
+        if (toneActive && (tvaEnv.finished() || tvaEnv.silentSustain())) { layers.clear(); clearCurrentNote(); return; }
         if (! anyActive) { layers.clear(); clearCurrentNote(); return; }
     }
 }

@@ -16,6 +16,20 @@
 // Editor com painel 3D (OpenGL). O corpo do teclado, botoes e knobs serao
 // modelados a partir das fotos/medidas do D-70 original; por ora e um
 // painel base com os controles ligados aos parametros.
+// Area transparente sobre o Value Dial: arrastar na vertical / roda do mouse muda o valor (tempo de portamento).
+struct D70DialArea : public juce::Component
+{
+    std::function<void (int)> onDelta;
+    float accum = 0.0f, lastY = 0.0f;
+    void mouseDown (const juce::MouseEvent& e) override { lastY = (float) e.y; }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        accum += (lastY - (float) e.y) * 0.8f; lastY = (float) e.y;
+        const int d = (int) accum; if (d != 0) { accum -= (float) d; if (onDelta) onDelta (d); }
+    }
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { if (onDelta) onDelta (w.deltaY > 0 ? 3 : -3); }
+};
+
 class D70Editor : public juce::AudioProcessorEditor, private juce::OpenGLRenderer, private juce::Timer
 {
 public:
@@ -23,6 +37,7 @@ public:
     ~D70Editor() override;
 
     void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;   // clique direito num fader = MIDI Learn
     void resized() override;
 
 private:
@@ -77,11 +92,16 @@ private:
 
     // Teclado de 76 teclas (E1-G7, como o D-70 real) tocavel com o mouse.
     D70Keyboard keyboard;
+    D70DialArea dialArea;
+    juce::TextButton portaButton, toneEngineButton;
+    juce::OwnedArray<juce::TextButton> paletteBtns;   // LEVEL PAN TUNING CUTOFF RESONANCE ATTACK RELEASE (radio)
+    int paletteFn = D70Processor::fnCutoff;          // funcao atual dos sliders 1-4 (modo Patch)
+    bool paletteMode = false;                        // true = ha Patch carregado (sliders editam as Secoes)
+    void syncPaletteSliders();                       // timer: sliders <-> Secao/parametro
+    juce::String faderName (int i) const;
     float leverMod = 0.0f;
     D70Lever lever;             // alavanca Bender/Modulacao (horizontal)
     juce::Slider c1Slider { juce::Slider::LinearVertical, juce::Slider::NoTextBox };  // C1 = modulacao fixa (CC1)
-    juce::Slider brightSlider { juce::Slider::LinearVertical, juce::Slider::NoTextBox }; // BRIGHTNESS = Cutoff
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> brightAttach;
     juce::Label c1Label, brightLabel;
 
     void refreshPresetList();                       // reconstroi botoes de categoria + atualiza labels

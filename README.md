@@ -284,3 +284,88 @@ O visor 40x2 desenhava um caractere por vez em caixas de ~5 px; agora cada linha
 
 ### v1.5.2 – visor desenhado no paint() do editor
 O visor deixou de ser um Component filho: as 2 linhas sao desenhadas em `D70Editor::paint()` (mesmo caminho do fundo verde e dos rotulos, que aparecem), com `repaint` da area do LCD a cada mudanca (timer de 20 Hz). Inicia com "Iniciando..." e uma etiqueta fixa "v1.5.2" no canto do visor, que aparece mesmo sem nenhum texto — serve para conferir qual build esta rodando.
+
+## Visual mais proximo do original (v1.6)
+Ajustes baseados na foto do D-70: painel azul-marinho/preto fosco com textura fina de linhas; grupos de controles com contorno fino impresso e legenda com tracos ("---- TONE PALETTE ----", "LEVEL / EFFECT", "TONE CATEGORY") em vez de caixas recuadas pesadas; caption "VALUE" sob o dial; teclado em marfim levemente amarelado, teclas pretas mais finas e curtas (56% de largura, 60% de comprimento). Etiqueta de versao no visor: v1.6. Nao foi possivel ver a renderizacao final daqui (so a checagem de sintaxe).
+
+## v1.7 - Painel redesenhado a partir de fotos do D-70 real
+- Painel preto fosco, logo Roland/D-70, grade Tone Palette com legendas laranja, 4 faders largos pretos (LOWER/UPPER, 1-4), visor grande em moldura preta, USER/F1-F5/EXIT, cruz de cursor, DEC/INC, PERFORMANCE/PATCH/TONE, BANK/NUMBER 1-8 e Value Dial.
+- Funcionais: F1 Tones / F2 Patches / F3 Perfs (.syx), F4 Hold, F5 Panic, USER menu de categorias, EXIT limpa mensagem, cursor/DEC/INC trocam tone, PERFORMANCE/PATCH/TONE abrem a lista, BANK (1-8) + NUMBER (1-8) aplicam o item BANK*8+NUMBER do modo atual, SF2/SYX carregam arquivos.
+- Decorativos: grade Tone Palette 3x4, A/B (so LED), Value Dial, TONE DISPLAY/MIDI OUT/EFFECT/PART.
+- Janela agora 1480x470. Novo arquivo: Source/D70Panel.h (adicionado ao CMakeLists).
+
+## v1.7.1 - faixa esquerda e botoes do original
+- Faixa esquerda: 3 sliders VOLUME / C1 (modulacao fixa, CC1) / BRIGHTNESS (= Cutoff) e alavanca horizontal: esquerda/direita = Bender, para cima = Modulacao (volta ao centro).
+- Linha de botoes: PERF. PATCH TONE A/B CARD CMD WRITE ENTER (CARD/CMD/WRITE/ENTER sem funcao); SF2 e SYX numa linha propria.
+- Novo arquivo Source/D70Lever.h (adicionado ao CMakeLists).
+
+## v1.7.2 - correcoes
+- Teclado: eram 45 teclas brancas (E1-G7), nao 44 -> a ultima oitava (G7) saia cortada; corrigido.
+- Carregar .sf2: o SoundFont antigo era apagado enquanto o audio/vozes ainda o usavam (referencias soltas) -> bug/som errado/travamento ao trocar de tone logo depois. Agora as vozes sao paradas, os Sounds removidos e a troca e protegida por lock (processBlock pula o bloco durante a troca). O visor mostra "SF2 carregado: N tones" ou o erro.
+
+## v1.7.3 - Portamento manual
+- Botao PORTAMENTO do painel (grade Tone Palette): liga/desliga o glide em toda nota, sobrepondo o do Patch (desligado = usa o do Patch).
+- Tempo: arraste o Value Dial na vertical ou use a roda do mouse (0-127; ~20 ms a ~2 s, aproximado). Valor aparece no visor.
+- MIDI: CC65 liga/desliga (>=64 liga), CC5 = tempo.
+- Teste headless: Tests/test_porta_manual.cpp (ON: nota 60 comeca abaixo e sobe; OFF: afinada de cara).
+
+## v1.8 - Tone Palette real (edicao ao vivo das Secoes)
+- Botoes LEVEL / PAN / TUNING / CUTOFF / RESONANCE / ATTACK / RELEASE escolhem o que os sliders 1-4 editam. Com um Patch carregado (F2/PATCH), cada slider = uma Secao (camada) do Patch; o visor mostra "Nome 1:xxx 2:xxx 3:xxx 4:xxx". Sem Patch (preset avulso) os sliders voltam a ser Cutoff/Reson/Attack/Release globais.
+- Level, Pan, Tuning (+-50, 64 = 1 semitom), Cutoff e Resonance atuam ao vivo ate nas notas que ja soam; Attack e Release valem a partir da proxima nota.
+- Slider BRIGHTNESS agora e um parametro proprio (CC74): +-2 oitavas no filtro de todas as vozes (antes duplicava o Cutoff).
+- Mapeamento slider -> Secao: ordem das camadas que tocam (Secoes com Tone Off ou sem waveform no SF2 sao puladas).
+- Teste headless: Tests/test_live_palette.cpp.
+
+## v1.9 - Motor de Tone (parametros reais da Table 6)
+- Cada Tone do .syx agora aplica: envelope TVA de 5 estagios (Attack/Decay1/Decay2/Sustain/Release com niveis), envelope TVF de 5 estagios com profundidade (e sensibilidade a velocity), modo do filtro (LPF/BPF/HPF/Bypass) e LFO (forma, taxa, delay, rise) modulando pitch/TVF/TVA. Offsets validados no d70_orig.syx (ver ToneShape.h).
+- Vale para Patches (cada Secao) e para Tones escolhidos em F1 (viram uma Secao editavel pela Tone Palette). Presets avulsos (menu USER/categorias, DEC/INC) continuam com o som antigo.
+- Botao MODE EDIT liga/desliga o motor de Tone (padrao ligado). CC16-19 agora editam as Secoes (funcao atual da palette) quando ha Patch/Tone.
+- Escalas de tempo (1 ms-10 s), profundidade do TVF (+-4 oitavas), LFO (0,1-30 Hz) e profundidades de mod sao APROXIMADAS. Nao implementados: Pitch Coarse/Fine e Pitch Envelope do Tone, Key Follow, Time KF/Velocity do envelope, Offset do LFO.
+- Teste: Tests/test_tone_engine.cpp (128 Tones: sem NaN, sem silencio, todas as vozes terminam apos o release).
+
+## v2.0 - Efeitos do D-70 (Reverb + Chorus)
+- Novo Source/FxEngine.h. Reverb: Room 1/2, Hall 1/2, Plate, Gate, Delay, Cross Delay. Chorus: Chorus 1/2, FB-Chorus, Flanger, Short Delay, com Output Mode Pre/Post reverb.
+- Parametros vem da Performance (.syx, bytes 0xAD-0xB7 de cada Performance: Reverb Type/Time/Level/Feedback e Chorus Type/Mode/Level/Delay/Rate/Depth/Feedback; validados nos 64 Performances de fabrica). Sem Performance: Hall 1 + Chorus 1 com niveis medios.
+- Envio por Secao (Output Assign da Table 52): Dry, Reverb, Chorus ou Direct. Presets avulsos enviam para os dois efeitos.
+- Faders Chorus e Reverb do painel escalam o nivel de envio (0,5 = nivel da Performance).
+- Algoritmos aproximados (nao e o DSP original). Testes: Tests/test_fx_engine.cpp.
+
+## v2.1 - Multitimbral (Performances com ate 5 Parts)
+- Ao escolher uma Performance (F3), cada Part ativa (RX Channel 1-16) toca o seu Patch no proprio canal MIDI, com o Output Level e a zona da Part. Nas Performances de fabrica: Part 1 = canal 1, Part 2 = 2, ... Part 5 = 5 (a Rhythm Part usa o canal 10 e NAO esta implementada).
+- O teclado virtual passa a tocar no canal da Part do teclado. Solo/Portamento valem so para a Part do teclado (restritos ao canal dela).
+- Bender/Mod (profundidade, destino) vem da Part do teclado e valem para todas as Parts. CCs sao globais (nao por canal).
+- Patch/Tone escolhidos diretamente (F1/F2, BANK/NUMBER) continuam omni (qualquer canal).
+- Teste: Tests/test_multitimbral.cpp (roteamento por canal).
+
+## v2.2 - Rhythm Part (Rhythm Setup)
+- Ao carregar uma Performance, as 76 teclas da Rhythm Setup (Table 7, E1-G7) viram camadas proprias no canal RX da Rhythm (normalmente 10).
+- Por tecla: onda (media/numero), altura original (sem seguir a nota) + Coarse/Fine, Pan, Level, Output Assign (Dry/Rev/Cho), TVF e TVA da Tone, curva/sensibilidade de velocity, envelope One-Shot (ignora note-off).
+- Mute: nota da Rhythm corta a tecla indicada (hi-hat fechado corta o aberto).
+- Ignorados: Rhythm Shift, Source Key, Pitch Envelope. Escalas aproximadas. Testes: Tests/test_rhythm.cpp (76 teclas resolvem e renderizam sem NaN).
+
+## v2.3 - Pitch Coarse/Fine do Tone
+- Tone (Table 6): Coarse (0x10, centro 48, semitons) e Fine (0x11, centro 64, +-50 cents, escala aproximada) agora afinam a voz quando o MODE EDIT (motor de Tone) esta ligado.
+- Ainda nao: Pitch Envelope e Key Follow.
+
+## v2.4 - Pitch Envelope e Key Follow do Tone
+- Offsets (manual, Table 6): 0x12 Pitch Key Follow (12 = 100%, valor dos Tones de fabrica), 0x14/0x15 Pitch Env A Time/Depth, 0x16/0x17 R Time/Depth (depth 12 = 0, +-12 semitons).
+- O pitch parte de A Depth, vai a 0 em A Time e, ao soltar a nota, vai a R Depth em R Time. Tempo 0 = instantaneo.
+- Tabela de Key Follow (exceto 12=100%) e escala de tempo (10 ms-2 s) sao aproximadas. Env Time KF nao modelado. Vale com MODE EDIT ligado.
+
+## v2.5 - Estado do projeto
+- A DAW agora salva/restaura tambem: ultimo Performance/Patch/Tone do .syx (tipo + banco + slot), MODE EDIT, Portamento manual (on/off e tempo), alem do SF2 e do preset.
+- Nao salvo: edicoes feitas com a Tone Palette, mudanca de .syx externo, bender/mod.
+
+## v2.6 - MIDI Learn
+- Clique direito num fader do painel -> "MIDI Learn": o proximo CC recebido (0-119, exceto 0/32) passa a controlar aquele fader. O menu mostra o CC atual e permite voltar ao padrao.
+- Um CC controla um fader so; o CC aprendido tem prioridade sobre as funcoes fixas (1, 5, 65, 80-83). Salvo no projeto. Nao implementado: aprender botoes do painel.
+
+## v2.7 - WRITE exporta .syx
+- Botao WRITE do painel salva o banco .syx carregado (mensagens DT1 completas) num arquivo escolhido. Exporta o banco como foi carregado: edicoes da Tone Palette NAO entram.
+
+## v2.8 - Cutoff Key Follow do Tone
+- Tone 0x1C: o cutoff do filtro acompanha a nota (pivo em C4) conforme o Key Follow (tabela de v2.4; 4 = 0%, 12 = 100% = filtro sobe 1 oitava por oitava). Tabela exceto 12=100% aproximada; pivo C4 e a escala sao palpites. Vale com MODE EDIT.
+
+## v2.9 - Env Time on Velocity do Tone
+- TVF (0x20) e TVA (0x2D) "Time on Vel": velocity alta encurta Attack/Decay1/Decay2 (ate ~40 passos de tempo; escala aproximada). 0 = sem efeito (maioria dos Tones de fabrica).
+- Nao implementados (tabela de valores desconhecida, o OCR do manual nao a mostra): Env Time Key Follow (0x1F/0x2C) e Time Rel Vel (0x21/0x2E). Telas de edicao no LCD e MIDI Learn de botoes tambem ficam fora.

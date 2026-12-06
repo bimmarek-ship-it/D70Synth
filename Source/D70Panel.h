@@ -299,7 +299,7 @@ namespace d70ui
             drawLegend (g, juce::String (i + 1), { L.bankBtn[i].getX(), L.bankBtn[i].getY() - 10, L.bankBtn[i].getWidth(), 9 }, kLegend, 7.5f);
             drawLegend (g, juce::String (i + 1), { L.numBtn[i].getX(), L.numBtn[i].getY() - 10, L.numBtn[i].getWidth(), 9 }, kLegend, 7.5f);
         }
-        drawLegend (g, "VALUE", { L.dial.getX() - 6, L.dial.getBottom() + 4, L.dial.getWidth() + 12, 9 }, kLegend, 6.5f);
+        drawLegend (g, "VALUE (PORTA TIME)", { L.dial.getX() - 20, L.dial.getBottom() + 4, L.dial.getWidth() + 40, 9 }, kLegend, 5.5f);
         paintDial (g, L.dial.toFloat());
 
         // faixa esquerda do teclado

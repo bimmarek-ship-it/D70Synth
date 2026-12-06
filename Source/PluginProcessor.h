@@ -5,6 +5,8 @@
 #include "SysexBank.h"
 #include "SF2Sound.h"
 #include "SysexPatchParser.h"
+#include "ToneShape.h"
+#include "FxEngine.h"
 
 // Lista central de controles do painel: id do parametro, nome e CC MIDI padrao.
 // Todo botao/knob do editor 3D usa esses mesmos parametros, entao qualquer
@@ -54,6 +56,7 @@ inline constexpr PanelControl kPanelControls[] =
     { "tone",     "Tone Level",  12 }, // CC12 — sem funcao fixa no D-70; convencao do plugin
     { "chorus",   "Chorus",      93 }, // CC93 — sem CC em tempo real no D-70 (so via SysEx); convencao GM
     { "reverb",   "Reverb",      91 }, // CC91 — sem CC em tempo real no D-70 (so via SysEx); convencao GM
+    { "brightness","Brightness", 74 }, // CC74 (Brightness GM) — slider BRIGHTNESS do painel: +-2 oitavas no filtro de todas as vozes
 };
 
 class D70Processor : public juce::AudioProcessor
@@ -115,6 +118,9 @@ public:
         int velMode = 0, velThreshold = 0, velRole = 0;
         bool portaOn = false; int portaTime = 0;
         bool portaAuto = false; int half = 0; // metade (0 Lower, 1 Upper) p/ o flag de legato
+        int partChannel = 0; float partGain = 1.0f; // multitimbral: canal MIDI e nivel da Part (0 = omni)
+        int outputAssign = -1;                // 0 Dry, 1 Reverb, 2 Chorus, 3 Direct (Table 52)
+        ToneShape tone;                       // envelopes TVF/TVA, modo do filtro e LFO do Tone
     };
     void setCurrentPatchSections (const std::vector<PatchSection>& sections);
 
@@ -131,6 +137,9 @@ public:
     // combina Tone + Patch Section), aplicando o resultado nos faders.
     std::vector<sysexmap::SysexPatch> parseSysexPatches() const;
     void applySysexPatch (const sysexmap::SysexPatch& patch);
+    struct PatchPlan { std::vector<PatchSection> layers; juce::StringArray names; int halfZone[2][2] = { { 127, 0 }, { 127, 0 } }; };
+    PatchPlan planPatch (const sysexmap::SysexPatch& patch, bool setFaders);
+    void setupSolo (const sysexmap::SysexPatch& patch, const PatchPlan& plan, int channel);
 
     // Performance: Pitch Bender (-1..1) e Mod Wheel (0..1). MIDI (pitch wheel, CC1)
     // ou os controles do editor escrevem aqui; as vozes leem em tempo real.
@@ -153,6 +162,26 @@ public:
     void setHold (bool on);        // pedal de sustain (mesmo efeito do CC64)
     bool isHoldOn() const { return holdOn.load(); }
 
+    // Tone Palette (edicao ao vivo das Secoes do Patch atual): funcoes e acesso por secao.
+    static constexpr float kTuningRangeCents = 78.125f; // Fine Tune +-50 (64 = 1 semitom)
+    enum PaletteFn { fnLevel = 0, fnPan, fnTuning, fnCutoff, fnResonance, fnAttack, fnRelease, fnCount };
+    static const char* paletteFnName (int fn)
+    { static const char* n[] = { "Level", "Pan", "Tuning", "Cutoff", "Reson", "Attack", "Release" }; return n[juce::jlimit (0, (int) fnCount - 1, fn)]; }
+    int  getNumEditableSections() const;            // Secoes do Patch atual (0 = preset avulso)
+    float getSectionParam (int section, int fn) const;      // 0..1
+    void  setSectionParam (int section, int fn, float norm); // 0..1
+    std::atomic<int>  keyboardChannel { 1 };  // canal do teclado virtual (= RX da Part do teclado na Performance)
+    std::atomic<bool> toneEngine { true };    // motor de Tone (TVF/TVA/LFO reais do Tone) - botao MODE EDIT
+    std::atomic<int>  paletteFnSel { fnCutoff }; // funcao da Tone Palette selecionada (sliders 1-4)
+    std::atomic<bool> portaManual { false };  // Portamento manual (painel / CC65)
+    std::atomic<int>  portaManualTime { 40 }; // 0-127 (painel / CC5)
+
+    // MIDI Learn: clique direito num fader -> proximo CC recebido passa a controla-lo (-1 = usa o CC padrao)
+    std::atomic<int> learnTarget { -1 };
+    int learnedCC[9] = { -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+    int ccFor (int i) const { return learnedCC[i] >= 0 ? learnedCC[i] : kPanelControls[i].defaultCC; }
+    int lastSyxKind = -1, lastSyxSlot = -1;   // ultimo item do .syx aplicado (0 Perf, 1 Patch, 2 Tone) - salvo no projeto
+    juce::String lastSyxBank;
     juce::String lastAppliedSysexToneName; // para mostrar no LCD
 
 private:
@@ -164,6 +193,11 @@ private:
     // media/numero real do Tone do D-70 (ver SysexPatchParser.h). -1 se nao
     // achar (SoundFont diferente, ou Tone usa media U/D que nao temos).
     int findSf2PresetForTone (const sysexmap::SysexTone& tone) const;
+    int findSf2Preset (int mediaBank, int number1Based) const;
+    int rhythmChannel = 0;                 // canal MIDI da Rhythm Part (0 = sem Rhythm)
+    int rhythmMute[76] = {};               // por tecla (nota-28): indice da tecla que ela corta, -1 = nenhuma
+    void addRhythmSounds (const sysexmap::SysexPerformance& perf);
+    void applyRhythmMute (juce::MidiBuffer& midi);
 
     std::atomic<bool> holdOn { false };
     // Key Assign Solo por metade (Lower/Upper): monofonico dentro da zona da metade.
@@ -176,13 +210,17 @@ private:
         int n = 0; int stack[16] {}; // teclas fisicas seguradas, na ordem
     };
     SoloHalf soloHalf[2];
+    int soloChannel = 0;                 // canal MIDI ao qual o Solo se aplica (0 = qualquer)
     std::atomic<bool> legatoHint[2] { false, false }; // tecla anterior da metade ainda pressionada (portamento Auto)
     void retuneSoloVoices (int half, int voiceKey, int newNote); // legato: muda o tom sem retrigar
     int buttonState[4] { 0, 0, 0, 0 }; // CC80-83: ultimo estado (deteccao de borda)
     juce::CriticalSection sfLock; // protege troca de SoundFont (UI) x processBlock (audio)
     juce::Synthesiser synth;
-    juce::dsp::Chorus<float> chorus;
-    juce::dsp::Reverb reverb;
+    FxEngine fx;
+    juce::AudioBuffer<float> fxBuf { 6, 512 };
+public:
+    std::atomic<int> fxParam[11] = {};   // Reverb Type/Time/Level/Fb, Chorus Type/Mode/Level/Delay/Rate/Depth/Fb (ver FxParams)
+private:
     juce::StringArray presetNames;
     juce::String loadedSfPath;
     int currentPresetIndex = -1;

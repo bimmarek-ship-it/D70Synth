@@ -1,4 +1,5 @@
 #pragma once
+#include "ToneShape.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
@@ -10,9 +11,13 @@ class SF2PresetSound : public juce::SynthesiserSound
 public:
     SF2PresetSound (const sf2::SF2File& f, const sf2::Preset& p,
                     float sectionGainIn = 1.0f, float sectionPanIn = 0.0f)
-        : file (f), preset (p), sectionGain (sectionGainIn), sectionPan (sectionPanIn) {}
+        : file (f), preset (p) { sectionGain.store (sectionGainIn); sectionPan.store (sectionPanIn); }
     bool appliesToNote (int note) override { return note >= keyLo && note <= keyHi; }
-    bool appliesToChannel (int) override { return true; }
+    bool appliesToChannel (int ch) override { return partChannel == 0 || ch == partChannel; }
+    bool  fixedPitch = false;    // Rhythm: toca a onda na altura original (ignora a nota), so coarse/fine
+    bool  oneShot = false;       // Rhythm "No sustain": ignora o note-off
+    int   partChannel = 0;       // canal MIDI da Part (1-16); 0 = omni (preset/patch avulso)
+    float partGain = 1.0f;       // Output Level da Part (0-1)
 
     const sf2::SF2File& file;
     const sf2::Preset& preset;
@@ -23,19 +28,22 @@ public:
     // ativos ao mesmo tempo, um por Secao, e o JUCE Synthesiser dispara uma
     // SF2Voice por som que "appliesToNote" — e assim que a mesma nota toca
     // varias camadas simultaneas (o "LA" do Linear Arithmetic do D-70).
-    float sectionGain = 1.0f; // 0-1, da Secao (Table 52 "Level" / 127)
-    float sectionPan  = 0.0f; // -1..+1, da Secao (Table 52 "Pan", raw-7 / 7)
+    // (atomicos: editados ao vivo pela Tone Palette enquanto o audio le)
+    std::atomic<float> sectionGain { 1.0f }; // 0-1, da Secao (Table 52 "Level" / 127)
+    std::atomic<float> sectionPan  { 0.0f }; // -1..+1, da Secao (Table 52 "Pan", raw-7 / 7)
 
     // Modelagem propria desta camada (Tone + deltas da Secao), 0-1. Quando
     // ownShaping e true, a voz usa isto no lugar dos faders globais do painel.
     bool  ownShaping = false;
-    float ownCutoff = 1.0f, ownResonance = 0.0f, ownAttack = 0.0f, ownRelease = 0.0f, ownLevel = 0.5f;
+    std::atomic<float> ownCutoff { 1.0f }, ownResonance { 0.0f }, ownAttack { 0.0f }, ownRelease { 0.0f }, ownLevel { 0.5f };
 
     // Zona de teclado, Key Shift e Fine Tune da Secao (Table 52): a camada so
     // soa dentro de [keyLo, keyHi], transposta keyShift semitons + fineCents.
     int   keyLo = 0, keyHi = 127;
     int   keyShift = 0;
-    float fineCents = 0.0f;
+    std::atomic<float> fineCents { 0.0f };
+    int outputAssign = -1; // Secao do Patch: 0 Dry, 1 Reverb, 2 Chorus, 3 Direct; -1 = preset avulso (envia para os dois efeitos)
+    ToneShape tone;   // envelopes TVF/TVA, modo do filtro e LFO do Tone (motor de Tone)
 
     // Velocity do Patch (Table 5): curva 0-3 (Velo Curve 1-4) e sensibilidade 0-127.
     // Sens 127 = curva completa; 0 = volume independente da velocity.
@@ -108,6 +116,17 @@ struct SimpleSVF
         ic2eq = 2.0f * v2 - ic2eq;
         return v2;
     }
+    // modo: 0 LPF, 1 BPF, 2 HPF, 3 Bypass (mesmo estado do TPT)
+    float process (float in, int mode)
+    {
+        if (mode >= 3) return in;
+        const float v3 = in - ic2eq;
+        const float v1 = a1 * ic1eq + a2 * v3;
+        const float v2 = ic2eq + a2 * ic1eq + a3 * v3;
+        ic1eq = 2.0f * v1 - ic1eq;
+        ic2eq = 2.0f * v2 - ic2eq;
+        return mode == 0 ? v2 : mode == 1 ? v1 * k : in - k * v1 - v2;
+    }
     void reset() { ic1eq = ic2eq = 0.0f; }
 
     double sampleRate = 44100.0;
@@ -150,6 +169,12 @@ public:
         bendParam = bend; modParam = mod; bendUpParam = up; bendDownParam = down; vibParam = vibCents; modFnParam = modFn; modDepthParam = modDepth; bendMaskParam = bendMask; modMaskParam = modMask;
     }
 
+    // Portamento manual (botao PORTAMENTO do painel / CC65 on-off / CC5 tempo): sobrepoe o do Patch.
+    void setPortaManualPointers (const std::atomic<bool>* on, const std::atomic<int>* time) { portaManualOn = on; portaManualTime = time; }
+
+    void setToneEnginePointer (const std::atomic<bool>* on) { toneEngineOn = on; }
+    void setBrightnessPointer (const std::atomic<float>* b) { brightnessParam = b; }
+
     // Solo Legato: troca a nota sem retrigar envelope/amostra (muda so a velocidade
     // de leitura; com portamento ligado, desliza ate o novo tom).
     int getHalf() const { return voiceHalf; }
@@ -163,6 +188,24 @@ public:
     }
 
 private:
+    const std::atomic<bool>* portaManualOn = nullptr;
+    const std::atomic<int>* portaManualTime = nullptr;
+    const std::atomic<float>* brightnessParam = nullptr;
+    const std::atomic<bool>* toneEngineOn = nullptr;
+    bool oneShot = false;
+    float cutKFMul = 1.0f;   // Cutoff Key Follow do Tone (fixo na nota)
+    float pEnvCents = 0.0f, pEnvTarget = 0.0f, pEnvInc = 0.0f;   // envelope de pitch do Tone (cents)
+    void pitchEnvGo (float targetCents, int timeRaw)
+    {
+        pEnvTarget = targetCents;
+        const double secs = timeRaw <= 0 ? 0.0 : 0.01 * std::pow (200.0, juce::jmin (127, timeRaw) / 127.0);  // 10 ms .. 2 s (aprox.)
+        if (secs <= 0.0) { pEnvCents = targetCents; pEnvInc = 0.0f; }
+        else pEnvInc = (float) ((targetCents - pEnvCents) / (secs * getSampleRate()));
+    }
+    bool toneActive = false; ToneShape shape; ToneEnv tvaEnv, tvfEnv;
+    bool sendRev = true, sendCho = true;
+    float toneVel = 1.0f, lfoTime = 0.0f, lfoPh = 0.0f, lfoSH = 0.0f;
+    float startFine = 0.0f;
     int voiceHalf = 0, soundNote = -1;
     bool voicePortaOn = false;
     double portaCoef = 1.0;

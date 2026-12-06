@@ -11,7 +11,11 @@ D70Editor::D70Editor (D70Processor& p)
     {
         auto* s = faders.add (new juce::Slider (juce::Slider::LinearVertical, juce::Slider::NoTextBox));
         addAndMakeVisible (s);
-        attachments.add (new juce::AudioProcessorValueTreeState::SliderAttachment (p.apvts, c.id, *s));
+        s->addMouseListener (this, false);
+        if (faders.size() < 2 || faders.size() > 5)   // sliders 1-4 da Tone Palette sao tratados em syncPaletteSliders()
+            attachments.add (new juce::AudioProcessorValueTreeState::SliderAttachment (p.apvts, c.id, *s));
+        else
+            s->setRange (0.0, 1.0, 0.0);
 
         auto* lbl = faderLabels.add (new juce::Label ({}, juce::String (c.name).toUpperCase()));
         lbl->setJustificationType (juce::Justification::centred);
@@ -114,15 +118,91 @@ D70Editor::D70Editor (D70Processor& p)
     };
     c1Slider.setRange (0.0, 1.0, 0.0);
     c1Slider.onValueChange = [this] { processor.modNorm.store (juce::jmax (leverMod, (float) c1Slider.getValue())); };
-    brightAttach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, "cutoff", brightSlider);
     addAndMakeVisible (lever);
     addAndMakeVisible (c1Slider);
-    addAndMakeVisible (brightSlider);
     faderLabels[0]->setVisible (false);
+    faderLabels[8]->setVisible (false);
+
+    // Tone Palette: LEVEL PAN TUNING CUTOFF RESONANCE ATTACK RELEASE escolhem o que os sliders 1-4 editam
+    // (um por Secao do Patch, como no D-70 real). Sem Patch (preset avulso): sliders = Cutoff/Reson/Attack/Release.
+    {
+        const int idx[7] = { 0, 1, 2, 3, 4, 5, 8 };
+        for (int fn = 0; fn < 7; ++fn)
+        {
+            auto* b = paletteBtns.add (new juce::TextButton());
+            b->setClickingTogglesState (true);
+            b->setRadioGroupId (701);
+            b->setToggleState (fn == paletteFn, juce::dontSendNotification);
+            b->setComponentID ("P" + juce::String (idx[fn]));
+            b->onClick = [this, fn]
+            {
+                paletteFn = fn; processor.paletteFnSel.store (fn);
+                flash (paletteMode ? juce::String ("Palette: ") + D70Processor::paletteFnName (fn) + " (sliders 1-4)"
+                                   : juce::String ("Palette: so com Patch carregado (F2)"));
+            };
+            addAndMakeVisible (b);
+        }
+        for (int i = 0; i < 4; ++i)
+            faders[1 + i]->onValueChange = [this, i]
+            {
+                const float v = (float) faders[1 + i]->getValue();
+                if (paletteMode) { if (i < processor.getNumEditableSections()) processor.setSectionParam (i, paletteFn, v); }
+                else if (auto* p = processor.apvts.getParameter (kPanelControls[1 + i].id)) p->setValueNotifyingHost (v);
+            };
+    }
+
+    // MODE EDIT: liga/desliga o motor de Tone (TVF/TVA/LFO reais do Tone). Desligado = som antigo (SF2 + faders).
+    addAndMakeVisible (toneEngineButton);
+    toneEngineButton.setClickingTogglesState (true);
+    toneEngineButton.setToggleState (processor.toneEngine.load(), juce::dontSendNotification);
+    toneEngineButton.onClick = [this]
+    {
+        processor.toneEngine.store (toneEngineButton.getToggleState());
+        flash (toneEngineButton.getToggleState() ? "Motor de Tone ON (TVF/TVA/LFO do Tone)" : "Motor de Tone OFF (som simples)");
+    };
+
+    // PORTAMENTO (liga/desliga) + Value Dial (tempo)
+    addAndMakeVisible (portaButton);
+    portaButton.setClickingTogglesState (true);
+    portaButton.onClick = [this]
+    {
+        processor.portaManual.store (portaButton.getToggleState());
+        flash (portaButton.getToggleState() ? "Portamento ON  time " + juce::String (processor.portaManualTime.load()) : "Portamento OFF (usa o do Patch)");
+    };
+    addAndMakeVisible (dialArea);
+    dialArea.onDelta = [this] (int d)
+    {
+        const int t = juce::jlimit (0, 127, processor.portaManualTime.load() + d);
+        processor.portaManualTime.store (t);
+        flash ("Portamento Time " + juce::String (t) + (processor.portaManual.load() ? "" : "  (botao PORTAMENTO desligado)"));
+    };
 
     // INT/CARD, COMMAND, WRITE, ENTER: presentes no original, sem funcao neste clone
     for (const char* n : { "INT/CARD", "COMMAND", "WRITE", "ENTER" })
-        addPanelButton ("", [this, n] { flash (juce::String (n) + ": sem funcao neste clone"); });
+        addPanelButton ("", [this, n]
+        {
+            if (juce::String (n) != "WRITE") { flash (juce::String (n) + ": sem funcao neste clone"); return; }
+            // WRITE: exporta o banco .syx carregado (memoria do D-70: Tones, Patches, Performances, Rhythm)
+            if (processor.sysexBank.numMessages() == 0) { flash ("WRITE: nenhum .syx carregado"); return; }
+            chooser = std::make_unique<juce::FileChooser> ("Salvar banco .syx", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("D70 export.syx"), "*.syx");
+            chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                                  [this] (const juce::FileChooser& fc)
+            {
+                auto f = fc.getResult();
+                if (f == juce::File()) return;
+                if (! f.hasFileExtension ("syx")) f = f.withFileExtension ("syx");
+                juce::TemporaryFile tmp (f);
+                bool ok = false;
+                if (auto os = tmp.getFile().createOutputStream())
+                {
+                    for (const auto& m : processor.sysexBank.getMessages()) os->write (m.data(), m.size());
+                    os->flush(); ok = os->getStatus().wasOk();
+                    os.reset();
+                    ok = ok && tmp.overwriteTargetFileWithTemporary();
+                }
+                flash (ok ? "WRITE: salvo " + f.getFileName() : "WRITE: falhou ao salvar");
+            });
+        });
 
     refreshPresetList();
 
@@ -186,9 +266,58 @@ void D70Editor::showCategoryMenu (juce::Component* anchor)
     });
 }
 
+void D70Editor::mouseDown (const juce::MouseEvent& e)
+{
+    if (! e.mods.isPopupMenu()) return;
+    for (int i = 0; i < faders.size(); ++i)
+        if (e.eventComponent == faders[i])
+        {
+            juce::PopupMenu m;
+            const int cc = processor.ccFor (i);
+            m.addItem (1, "MIDI Learn: " + juce::String (kPanelControls[i].name) + " (CC" + juce::String (cc) + ")");
+            m.addItem (2, "Voltar ao CC padrao (CC" + juce::String (kPanelControls[i].defaultCC) + ")", processor.learnedCC[i] >= 0);
+            m.showMenuAsync (juce::PopupMenu::Options(), [this, i] (int r)
+            {
+                if (r == 1) { processor.learnTarget.store (i); flash ("LEARN: mexa um controle MIDI..."); }
+                else if (r == 2) { processor.learnedCC[i] = -1; flash ("CC padrao restaurado"); }
+            });
+            return;
+        }
+}
+
+juce::String D70Editor::faderName (int i) const
+{
+    if (paletteMode && i >= 1 && i <= 4) return juce::String (D70Processor::paletteFnName (paletteFn)) + " " + juce::String (i);
+    return kPanelControls[i].name;
+}
+
+void D70Editor::syncPaletteSliders()
+{
+    const int n = processor.getNumEditableSections();
+    paletteMode = n > 0;
+    for (int i = 0; i < 4; ++i)
+    {
+        auto& sl = *faders[1 + i];
+        sl.setEnabled (! paletteMode || i < n);
+        faderLabels[1 + i]->setText (paletteMode ? juce::String (D70Processor::paletteFnName (paletteFn)).toUpperCase()
+                                                 : juce::String (kPanelControls[1 + i].name).toUpperCase(), juce::dontSendNotification);
+        if (sl.isMouseButtonDown()) continue;
+        float v = 0.0f;
+        if (paletteMode) v = i < n ? processor.getSectionParam (i, paletteFn) : 0.0f;
+        else if (auto* p = processor.apvts.getParameter (kPanelControls[1 + i].id)) v = p->getValue();
+        if (std::abs ((float) sl.getValue() - v) > 1.0e-4f)
+        {
+            sl.setValue (v, juce::dontSendNotification);
+            lastFaderValues[(size_t) (1 + i)] = v; // mudanca vinda do Patch/preset nao conta como "mexeu no fader"
+        }
+    }
+}
+
 void D70Editor::timerCallback()
 {
     const auto now = juce::Time::getMillisecondCounter();
+    syncPaletteSliders();
+    if (keyboard.getMidiChannel() != processor.keyboardChannel.load()) { keyboard.setMidiChannel (processor.keyboardChannel.load()); }
 
     for (int i = 0; i < faders.size(); ++i)
     {
@@ -217,7 +346,7 @@ void D70Editor::timerCallback()
             const double lo = sl.getMinimum(), hi = sl.getMaximum();
             const double norm = hi > lo ? (sl.getValue() - lo) / (hi - lo) : 0.0;
             const int bars = juce::jlimit (0, 20, (int) std::lround (norm * 20.0));
-            l2 = juce::String (kPanelControls[lastTouchedFader].name).paddedRight (' ', 10)
+            l2 = faderName (lastTouchedFader).paddedRight (' ', 10)
                  + "[" + juce::String::repeatedString ("#", bars) + juce::String::repeatedString ("-", 20 - bars) + "] "
                  + juce::String ((int) std::lround (norm * 127.0));
         }
@@ -225,8 +354,16 @@ void D70Editor::timerCallback()
         {
             auto val = [this] (int idx) { auto& sl = *faders[idx]; const double lo = sl.getMinimum(), hi = sl.getMaximum();
                                           return (int) std::lround ((hi > lo ? (sl.getValue() - lo) / (hi - lo) : 0.0) * 127.0); };
-            l2 = "Cut " + juce::String (val (1)) + " Res " + juce::String (val (2))
-               + " Atk " + juce::String (val (3)) + " Rel " + juce::String (val (4));
+            if (paletteMode)
+            {
+                const int n = processor.getNumEditableSections();
+                l2 = juce::String (D70Processor::paletteFnName (paletteFn)).paddedRight (' ', 8);
+                for (int i = 0; i < 4; ++i)
+                    l2 += juce::String (i + 1) + ":" + (i < n ? juce::String (val (1 + i)).paddedLeft (' ', 3) : juce::String ("---")) + " ";
+            }
+            else
+                l2 = "Cut " + juce::String (val (1)) + " Res " + juce::String (val (2))
+                   + " Atk " + juce::String (val (3)) + " Rel " + juce::String (val (4));
             if (processor.isHoldOn()) l2 = l2.paddedRight (' ', 33) + "Hold";
         }
     }
@@ -297,8 +434,15 @@ void D70Editor::resized()
             categoryButtons[i]->setBounds (L.categoryStrip.getX() + i * (cw + gap), L.categoryStrip.getY(), cw, L.categoryStrip.getHeight());
     }
 
+    {
+        const int idx[7] = { 0, 1, 2, 3, 4, 5, 8 };
+        for (int fn = 0; fn < 7; ++fn) paletteBtns[fn]->setBounds (L.palBtn[idx[fn]]);
+    }
+    portaButton.setBounds (L.palBtn[7]);
+    toneEngineButton.setBounds (L.palBtn[10]);
+    dialArea.setBounds (L.dial);
     c1Slider.setBounds (L.c1);
-    brightSlider.setBounds (L.brightness);
+    faders[8]->setBounds (L.brightness);
     lever.setBounds (L.lever);
     keyboard.setBounds (L.keyboard);
     keyboard.setKeyWidth ((float) keyboard.getWidth() / 45.0f); // 45 teclas brancas em 76 teclas (E1-G7)

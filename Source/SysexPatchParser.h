@@ -96,6 +96,7 @@ namespace sysexmap
         // .sf2 para varios Tones; media=0 -> U1-U32/D1-D32, nao presentes
         // neste SoundFont). sf2Number ja e 1-based, direto comparavel ao
         // "presetNumber" dos presets do SF2File.
+        int raw[62] = {};    // bloco cru completo do Tone (Table 6, 0x3E bytes): ver ToneShape.h
         int mediaBank = 0;   // 1=I1, 2=I2, 3=I3, 0=outro (U/D, nao suportado)
         int sf2Number = 0;   // numero do preset dentro do banco acima (1-based)
 
@@ -139,6 +140,7 @@ namespace sysexmap
         out.releaseTime = mem.get (base + kToneReleaseOffset);
         out.tvaLevel    = mem.get (base + kToneLevelOffset, 127);
 
+        for (int i = 0; i < 62; ++i) out.raw[i] = mem.get (base + (juce::uint32) i, 0);
         const int media = mem.get (base + kToneMediaOffset);
         out.mediaBank = (media >= 64 && media <= 66) ? (media - 63) : 0; // 64/65/66 -> I1/I2/I3
         out.sf2Number = mem.get (base + kToneNumberOffset) + 1;          // cru 0-based -> 1-based
@@ -175,7 +177,10 @@ namespace sysexmap
     // Table 4 (Performance, 241 bytes) + Table 41 (Part setting, 29 bytes a partir de 0x15).
     struct SysexPerfPart
     {
+        int rxChannel = 0;     // 0x00: 0-15 = canal 1-16, 16 = Off
         int patchSelect = 0;   // Table 41 0x01: Patch Internal (0-127)
+        int level = 127;       // 0x02: Output Level
+        int zoneLo = 0, zoneHi = 127; // 0x03/0x04: limites de zona
         int bendDest = 3;      // 0x0A: 0 Off, 1 Lower, 2 Upper, 3 Both
         int bendUp = 2;        // 0x0B: 0-12 semitons
         int bendDown = 2;      // 0x0C: 0-48 => -48..0 (raw-48)
@@ -189,6 +194,8 @@ namespace sysexmap
         juce::String name;
         int keyboardPart = 0;  // 0x0A: 0-4 = Part 1-5, 5 = Rhythm, 6 = Off
         SysexPerfPart parts[5];
+        int rhythmRx = 16, rhythmLevel = 127, rhythmZoneLo = 0, rhythmZoneHi = 127; // 0xA6..0xA9
+        int fx[11] = { 2, 16, 16, 0, 0, 1, 20, 10, 5, 5, 0 }; // 0xAD..0xB7: Reverb Type/Time/Level/Fb, Chorus Type/Mode/Level/Delay/Rate/Depth/Fb
     };
     inline constexpr int kPerfSize = 241, kPerfPartOff = 0x15, kPerfPartSize = 0x1D;
 
@@ -205,12 +212,19 @@ namespace sysexmap
             SysexPerformance p;
             p.slot = i; p.name = name;
             p.keyboardPart = mem.get (base + 0x0A);
+            p.rhythmRx = mem.get (base + 0xA6, 16); p.rhythmLevel = mem.get (base + 0xA7, 127);
+            p.rhythmZoneLo = mem.get (base + 0xA8, 0); p.rhythmZoneHi = mem.get (base + 0xA9, 127);
+            for (int k = 0; k < 11; ++k) p.fx[k] = mem.get (base + 0xAD + (juce::uint32) k, p.fx[k]);
             for (int k = 0; k < 5; ++k)
             {
                 const auto pb = base + (juce::uint32) (kPerfPartOff + k * kPerfPartSize);
                 if (! mem.hasRange (pb, kPerfPartSize)) continue;
                 auto& q = p.parts[k];
+                q.rxChannel   = mem.get (pb + 0x00, k);
                 q.patchSelect = mem.get (pb + 0x01);
+                q.level       = mem.get (pb + 0x02, 127);
+                q.zoneLo      = mem.get (pb + 0x03, 0);
+                q.zoneHi      = mem.get (pb + 0x04, 127);
                 q.bendDest    = juce::jlimit (0, 3, (int) mem.get (pb + 0x0A, 3));
                 q.bendUp      = juce::jlimit (0, 12, (int) mem.get (pb + 0x0B));
                 q.bendDown    = juce::jlimit (0, 48, 48 - mem.get (pb + 0x0C, 46)); // profundidade positiva
@@ -382,6 +396,31 @@ namespace sysexmap
             }
         }
 
+        return out;
+    }
+
+    // Rhythm Setup Internal (Table 7/71): endereco 00:10:29, 2 bytes de cabecalho + 76 teclas x 35 bytes
+    // (tecla 0 = E1 = nota MIDI 28). Offsets validados no d70_orig.syx: 0 Media(64-66=I1-I3), 1 Number,
+    // 2 Source Key, 3 Mute (indice da tecla que corta, 76 = off), 5 Pan(0-14), 6 Output Assign, 7 Env Mode
+    // (1 = sem sustain), 8 Coarse(12=0), 9 Fine(64=0), 12 TVF Mode, 13 Cutoff, 14 Reso, 16 TVF Depth,
+    // 17 Depth Velo, 18-24 TVF Env, 25 TVA Level, 26 Vel Curve, 27 Vel Sens, 28-34 TVA Env.
+    struct SysexRhythmKey { int note = 0; int b[35] = {}; bool valid = false; };
+    inline constexpr int kRhythmKeys = 76, kRhythmKeySize = 35;
+    inline std::vector<SysexRhythmKey> extractRhythm (const AddressSpace& mem)
+    {
+        std::vector<SysexRhythmKey> out;
+        const auto start = addr3 (0, 0x10, 0x29) + 2;
+        for (int k = 0; k < kRhythmKeys; ++k)
+        {
+            SysexRhythmKey r; r.note = 28 + k;
+            const auto base = start + (juce::uint32) (k * kRhythmKeySize);
+            if (mem.hasRange (base, kRhythmKeySize))
+            {
+                r.valid = true;
+                for (int o = 0; o < kRhythmKeySize; ++o) r.b[o] = mem.get (base + (juce::uint32) o, 0);
+            }
+            out.push_back (r);
+        }
         return out;
     }
 }
