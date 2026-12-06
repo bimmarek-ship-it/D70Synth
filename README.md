@@ -2,6 +2,8 @@
 
 ## Como compilar no Windows (local)
 Requisitos: Visual Studio 2022 (carga "Desenvolvimento para desktop com C++"), CMake 3.22+ e Git.
+<img width="1482" height="498" alt="D70 vsti" src="https://github.com/user-attachments/assets/7e2a8113-d4d6-468e-b4f0-4867f981cfdc" />
+
 
 ```
 cd D70Synth
