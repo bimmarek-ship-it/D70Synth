@@ -61,6 +61,56 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
+# ---------------------------------------------------------------------------------------------
+# ASIO (ASIO4ALL e qualquer driver ASIO) - so afeta o Standalone; o VST3 usa o driver da DAW.
+# O JUCE precisa do ASIO SDK da Steinberg (licenca propria: nao pode ser redistribuido junto do
+# projeto, por isso nao vem no zip). O CMake procura o SDK, em ordem, em:
+#   1) -DASIO_SDK_PATH=...   2) variavel de ambiente ASIO_SDK_DIR   3) ThirdParty/asiosdk
+#   4) tenta baixar do site da Steinberg (precisa de internet; pode falhar sem quebrar o build)
+# Sem o SDK o plugin compila normalmente, apenas sem ASIO (WASAPI/DirectSound continuam).
+# ---------------------------------------------------------------------------------------------
+option(D70_ENABLE_ASIO "Habilitar suporte a ASIO no Standalone (Windows)" ON)
+set(ASIO_SDK_PATH "" CACHE PATH "Pasta do ASIO SDK (a que contem common/asio.h)")
+set(D70_ASIO_FOUND OFF)
+if(WIN32 AND D70_ENABLE_ASIO)
+    set(_asio_candidates "${ASIO_SDK_PATH}" "$ENV{ASIO_SDK_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/asiosdk")
+    file(GLOB _asio_extracted LIST_DIRECTORIES true "${CMAKE_BINARY_DIR}/asiosdk/asiosdk*")
+    list(APPEND _asio_candidates ${_asio_extracted})
+    foreach(_c IN LISTS _asio_candidates)
+        if(_c AND EXISTS "${_c}/common/asio.h")
+            set(D70_ASIO_DIR "${_c}")
+            set(D70_ASIO_FOUND ON)
+            break()
+        endif()
+    endforeach()
+    if(NOT D70_ASIO_FOUND)
+        set(_asio_zip "${CMAKE_BINARY_DIR}/asiosdk.zip")
+        message(STATUS "ASIO SDK nao encontrado; tentando baixar da Steinberg...")
+        file(DOWNLOAD "https://download.steinberg.net/sdk_downloads/asiosdk_2.3.3_2019-06-14.zip" "${_asio_zip}"
+             STATUS _asio_dl_status TLS_VERIFY ON TIMEOUT 120)
+        list(GET _asio_dl_status 0 _asio_dl_code)
+        if(_asio_dl_code EQUAL 0)
+            file(ARCHIVE_EXTRACT INPUT "${_asio_zip}" DESTINATION "${CMAKE_BINARY_DIR}/asiosdk")
+            file(GLOB _asio_extracted LIST_DIRECTORIES true "${CMAKE_BINARY_DIR}/asiosdk/asiosdk*")
+            foreach(_c IN LISTS _asio_extracted)
+                if(EXISTS "${_c}/common/asio.h")
+                    set(D70_ASIO_DIR "${_c}")
+                    set(D70_ASIO_FOUND ON)
+                    break()
+                endif()
+            endforeach()
+        else()
+            message(STATUS "Download do ASIO SDK falhou (${_asio_dl_status}).")
+        endif()
+    endif()
+    if(D70_ASIO_FOUND)
+        message(STATUS "ASIO habilitado (SDK em ${D70_ASIO_DIR})")
+    else()
+        message(WARNING "ASIO DESABILITADO: ASIO SDK nao encontrado. Baixe em https://www.steinberg.net/developers/ "
+                        "(ASIO SDK), extraia em D70Synth/ThirdParty/asiosdk (deve existir common/asio.h) ou use -DASIO_SDK_PATH=...")
+    endif()
+endif()
+
 juce_add_plugin(D70Synth
     COMPANY_NAME "D70Clone"
     PLUGIN_MANUFACTURER_CODE D70c
@@ -105,3 +155,9 @@ target_link_libraries(D70Synth PRIVATE
     PUBLIC
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
+
+if(D70_ASIO_FOUND)
+    target_compile_definitions(D70Synth PUBLIC JUCE_ASIO=1)
+    target_include_directories(D70Synth PRIVATE
+        "${D70_ASIO_DIR}/common" "${D70_ASIO_DIR}/host" "${D70_ASIO_DIR}/host/pc")
+endif()

@@ -1,0 +1,3 @@
+Coloque aqui o conteudo do ASIO SDK da Steinberg (a pasta que contem common/asio.h, host/ e host/pc/).
+Download (gratuito, requer aceitar a licenca da Steinberg): https://www.steinberg.net/developers/
+O SDK nao pode ser redistribuido, por isso nao vem no projeto. Sem ele o plugin compila sem ASIO.

@@ -2,8 +2,6 @@
 
 ## Como compilar no Windows (local)
 Requisitos: Visual Studio 2022 (carga "Desenvolvimento para desktop com C++"), CMake 3.22+ e Git.
-<img width="1482" height="498" alt="D70 vsti" src="https://github.com/user-attachments/assets/7e2a8113-d4d6-468e-b4f0-4867f981cfdc" />
-
 
 ```
 cd D70Synth
@@ -371,3 +369,9 @@ Ajustes baseados na foto do D-70: painel azul-marinho/preto fosco com textura fi
 ## v2.9 - Env Time on Velocity do Tone
 - TVF (0x20) e TVA (0x2D) "Time on Vel": velocity alta encurta Attack/Decay1/Decay2 (ate ~40 passos de tempo; escala aproximada). 0 = sem efeito (maioria dos Tones de fabrica).
 - Nao implementados (tabela de valores desconhecida, o OCR do manual nao a mostra): Env Time Key Follow (0x1F/0x2C) e Time Rel Vel (0x21/0x2E). Telas de edicao no LCD e MIDI Learn de botoes tambem ficam fora.
+
+## v3.0 - Suporte a ASIO (ASIO4ALL)
+- O **Standalone** passa a listar drivers ASIO (ASIO4ALL, drivers de interfaces de audio) em *Options > Audio device type*. O VST3 nao tem driver proprio: usa o da DAW.
+- Requisito de build: o ASIO SDK da Steinberg (licenca propria, nao redistribuivel, por isso fora do zip). O CMake procura em `-DASIO_SDK_PATH`, variavel `ASIO_SDK_DIR`, `ThirdParty/asiosdk` (deve existir `common/asio.h`) e, se nao achar, tenta baixar do site da Steinberg. Sem SDK o build segue normal, com um WARNING "ASIO DESABILITADO" no log do CMake.
+- No AppVeyor: se o download automatico falhar, suba o SDK em `ThirdParty/asiosdk` junto do projeto (repo privado) ou use o log do configure para conferir.
+- ASIO4ALL em si deve estar instalado no PC onde o Standalone roda (https://www.asio4all.org).
